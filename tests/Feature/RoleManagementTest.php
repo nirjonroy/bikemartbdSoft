@@ -18,25 +18,26 @@ class RoleManagementTest extends TestCase
 
         $storeResponse = $this->actingAs($admin)->post(route('roles.store'), [
             'name' => 'inventory-manager',
-            'permissions' => ['manage vehicles', 'manage purchases'],
+            'permissions' => ['view vehicles', 'create vehicles', 'view purchases', 'create purchases'],
         ]);
 
         $role = Role::where('name', 'inventory-manager')->first();
 
         $storeResponse->assertRedirect(route('roles.edit', $role));
-        $this->assertTrue($role->hasPermissionTo('manage vehicles'));
-        $this->assertTrue($role->hasPermissionTo('manage purchases'));
+        $this->assertTrue($role->hasPermissionTo('view vehicles'));
+        $this->assertTrue($role->hasPermissionTo('create purchases'));
 
         $updateResponse = $this->actingAs($admin)->put(route('roles.update', $role), [
             'name' => 'inventory-lead',
-            'permissions' => ['manage vehicles', 'manage sales'],
+            'permissions' => ['view vehicles', 'view sales', 'create sales'],
         ]);
 
         $updateResponse->assertRedirect(route('roles.edit', $role));
 
         $role->refresh();
         $this->assertSame('inventory-lead', $role->name);
-        $this->assertTrue($role->hasPermissionTo('manage sales'));
+        $this->assertTrue($role->hasPermissionTo('create sales'));
+        $this->assertFalse($role->hasPermissionTo('delete sales'));
 
         $deleteResponse = $this->actingAs($admin)->delete(route('roles.destroy', $role));
 
@@ -44,7 +45,54 @@ class RoleManagementTest extends TestCase
         $this->assertDatabaseMissing('roles', ['id' => $role->id]);
     }
 
-    public function test_users_without_manage_roles_permission_cannot_access_role_management()
+    public function test_role_can_be_created_with_zero_permissions_and_super_admin_is_protected()
+    {
+        $admin = $this->createUserWithRole();
+
+        $this->actingAs($admin)->post(route('roles.store'), [
+            'name' => 'viewer-only',
+        ])->assertRedirect();
+
+        $viewerRole = Role::where('name', 'viewer-only')->first();
+        $this->assertNotNull($viewerRole);
+        $this->assertCount(0, $viewerRole->permissions);
+
+        $superAdminRole = Role::where('name', 'super-admin')->first();
+        $this->actingAs($admin)
+            ->delete(route('roles.destroy', $superAdminRole))
+            ->assertRedirect(route('roles.index'))
+            ->assertSessionHasErrors('role');
+    }
+
+    public function test_role_form_displays_all_sidebar_module_names()
+    {
+        $admin = $this->createUserWithRole();
+
+        $response = $this->actingAs($admin)->get(route('roles.create'));
+
+        $response->assertOk();
+
+        foreach ([
+            'Brands',
+            'Locations',
+            'Vehicles',
+            'Dashboard',
+            'Purchases',
+            'Sales',
+            'Reports',
+            'Business Information',
+            'Users',
+            'Roles',
+            'Permissions',
+            'Profile',
+            'Purchase & Sale',
+            'Print Invoice',
+        ] as $sidebarLabel) {
+            $response->assertSee($sidebarLabel);
+        }
+    }
+
+    public function test_users_without_view_roles_permission_cannot_access_role_management()
     {
         $manager = $this->createUserWithRole('manager');
 

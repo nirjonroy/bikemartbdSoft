@@ -4,7 +4,6 @@ namespace Database\Seeders;
 
 use App\Models\Brand;
 use App\Models\BusinessSetting;
-use App\Models\Category;
 use App\Models\Location;
 use App\Models\Purchase;
 use App\Models\PurchaseDocument;
@@ -67,26 +66,17 @@ class FullSystemDemoSeeder extends Seeder
         'Lifan',
     ];
 
-    private const CATEGORIES = [
-        'Sports',
-        'Commuter',
-        'Scooter',
-        'Naked',
-        'Cruiser',
-        'Electric',
-    ];
-
     private const VEHICLES = [
-        ['code' => 'DEMO-001', 'name' => 'Honda CB Hornet', 'model' => 'CBS', 'brand' => 'Honda', 'category' => 'Sports', 'color' => 'Red', 'year' => 2024],
-        ['code' => 'DEMO-002', 'name' => 'Yamaha R15 V4', 'model' => 'Race Edition', 'brand' => 'Yamaha', 'category' => 'Sports', 'color' => 'Blue', 'year' => 2025],
-        ['code' => 'DEMO-003', 'name' => 'Suzuki Gixxer SF', 'model' => 'ABS', 'brand' => 'Suzuki', 'category' => 'Sports', 'color' => 'Black', 'year' => 2024],
-        ['code' => 'DEMO-004', 'name' => 'Hero Xpulse 200', 'model' => '4V', 'brand' => 'Hero', 'category' => 'Naked', 'color' => 'White', 'year' => 2023],
-        ['code' => 'DEMO-005', 'name' => 'Bajaj Pulsar N160', 'model' => 'Dual Disc', 'brand' => 'Bajaj', 'category' => 'Commuter', 'color' => 'Grey', 'year' => 2025],
-        ['code' => 'DEMO-006', 'name' => 'TVS Raider 125', 'model' => 'SmartXonnect', 'brand' => 'TVS', 'category' => 'Commuter', 'color' => 'Yellow', 'year' => 2024],
-        ['code' => 'DEMO-007', 'name' => 'Runner Bullet', 'model' => 'V2', 'brand' => 'Runner', 'category' => 'Cruiser', 'color' => 'Matte Black', 'year' => 2022],
-        ['code' => 'DEMO-008', 'name' => 'Lifan KPT 150', 'model' => 'Touring', 'brand' => 'Lifan', 'category' => 'Naked', 'color' => 'Green', 'year' => 2023],
-        ['code' => 'DEMO-009', 'name' => 'Honda Dio', 'model' => 'Standard', 'brand' => 'Honda', 'category' => 'Scooter', 'color' => 'Orange', 'year' => 2025],
-        ['code' => 'DEMO-010', 'name' => 'Yamaha E01', 'model' => 'Prototype', 'brand' => 'Yamaha', 'category' => 'Electric', 'color' => 'Silver', 'year' => 2026],
+        ['code' => 'DEMO-001', 'name' => 'Honda CB Hornet', 'model' => 'CBS', 'brand' => 'Honda', 'color' => 'Red', 'year' => 2024],
+        ['code' => 'DEMO-002', 'name' => 'Yamaha R15 V4', 'model' => 'Race Edition', 'brand' => 'Yamaha', 'color' => 'Blue', 'year' => 2025],
+        ['code' => 'DEMO-003', 'name' => 'Suzuki Gixxer SF', 'model' => 'ABS', 'brand' => 'Suzuki', 'color' => 'Black', 'year' => 2024],
+        ['code' => 'DEMO-004', 'name' => 'Hero Xpulse 200', 'model' => '4V', 'brand' => 'Hero', 'color' => 'White', 'year' => 2023],
+        ['code' => 'DEMO-005', 'name' => 'Bajaj Pulsar N160', 'model' => 'Dual Disc', 'brand' => 'Bajaj', 'color' => 'Grey', 'year' => 2025],
+        ['code' => 'DEMO-006', 'name' => 'TVS Raider 125', 'model' => 'SmartXonnect', 'brand' => 'TVS', 'color' => 'Yellow', 'year' => 2024],
+        ['code' => 'DEMO-007', 'name' => 'Runner Bullet', 'model' => 'V2', 'brand' => 'Runner', 'color' => 'Matte Black', 'year' => 2022],
+        ['code' => 'DEMO-008', 'name' => 'Lifan KPT 150', 'model' => 'Touring', 'brand' => 'Lifan', 'color' => 'Green', 'year' => 2023],
+        ['code' => 'DEMO-009', 'name' => 'Honda Dio', 'model' => 'Standard', 'brand' => 'Honda', 'color' => 'Orange', 'year' => 2025],
+        ['code' => 'DEMO-010', 'name' => 'Yamaha E01', 'model' => 'Prototype', 'brand' => 'Yamaha', 'color' => 'Silver', 'year' => 2026],
     ];
 
     private const STOCK_BLUEPRINTS = [
@@ -110,8 +100,8 @@ class FullSystemDemoSeeder extends Seeder
         $locations = $this->seedLocations();
 
         $users = $this->seedUsers($locations);
-        [$brands, $categories] = $this->seedCatalog();
-        $vehicles = $this->seedVehicles($brands, $categories);
+        $brands = $this->seedCatalog();
+        $vehicles = $this->seedVehicles($brands);
 
         $this->seedPurchasesAndSales($vehicles, $locations);
         $this->seedOperationalTables($users);
@@ -230,9 +220,9 @@ class FullSystemDemoSeeder extends Seeder
         return $users;
     }
 
-    private function seedCatalog(): array
+    private function seedCatalog(): Collection
     {
-        $brands = collect(self::BRANDS)->mapWithKeys(function (string $name) {
+        return collect(self::BRANDS)->mapWithKeys(function (string $name) {
             $brand = Brand::firstOrCreate(
                 ['name' => $name],
                 ['notes' => "{$name} demo catalog brand."]
@@ -240,27 +230,15 @@ class FullSystemDemoSeeder extends Seeder
 
             return [$name => $brand];
         });
-
-        $categories = collect(self::CATEGORIES)->mapWithKeys(function (string $name) {
-            $category = Category::firstOrCreate(
-                ['name' => $name],
-                ['notes' => "{$name} demo catalog category."]
-            );
-
-            return [$name => $category];
-        });
-
-        return [$brands, $categories];
     }
 
-    private function seedVehicles(Collection $brands, Collection $categories): Collection
+    private function seedVehicles(Collection $brands): Collection
     {
-        return collect(self::VEHICLES)->values()->map(function (array $vehicleData, int $index) use ($brands, $categories) {
+        return collect(self::VEHICLES)->values()->map(function (array $vehicleData, int $index) use ($brands) {
             return Vehicle::updateOrCreate(
                 ['code' => $vehicleData['code']],
                 [
                     'brand_id' => $brands[$vehicleData['brand']]->id,
-                    'category_id' => $categories[$vehicleData['category']]->id,
                     'name' => $vehicleData['name'],
                     'model' => $vehicleData['model'],
                     'registration_number' => 'DHAKA-' . str_pad((string) ($index + 101), 3, '0', STR_PAD_LEFT),

@@ -11,9 +11,11 @@
     <div class="card card-outline card-primary">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">Purchase Records</h3>
-            <a href="{{ route('purchases.create') }}" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i>New Purchase
-            </a>
+            @can('create purchases')
+                <a href="{{ route('purchases.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-1"></i>New Purchase
+                </a>
+            @endcan
         </div>
         <div class="card-body border-bottom">
             <form method="GET" action="{{ route('purchases.index') }}">
@@ -35,26 +37,17 @@
                             <option value="">All vehicles</option>
                             @foreach ($vehicles as $vehicle)
                                 <option value="{{ $vehicle->id }}" @selected((string) $selectedVehicleId === (string) $vehicle->id)>
-                                    {{ $vehicle->display_name }} | {{ $vehicle->brand->name }} / {{ $vehicle->category->name }}
+                                    {{ $vehicle->display_name }} | {{ $vehicle->brand->name }}
                                 </option>
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-lg-2">
+                    <div class="col-lg-4">
                         <label for="brand_id" class="form-label">Brand</label>
                         <select id="brand_id" name="brand_id" class="form-select">
                             <option value="">All brands</option>
                             @foreach ($brands as $brand)
                                 <option value="{{ $brand->id }}" @selected((string) $selectedBrandId === (string) $brand->id)>{{ $brand->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-lg-2">
-                        <label for="category_id" class="form-label">Category</label>
-                        <select id="category_id" name="category_id" class="form-select">
-                            <option value="">All categories</option>
-                            @foreach ($categories as $category)
-                                <option value="{{ $category->id }}" @selected((string) $selectedCategoryId === (string) $category->id)>{{ $category->name }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -102,7 +95,7 @@
                                 <td>
                                     <div class="fw-semibold">{{ $purchase->vehicle?->display_name ?: 'Not linked' }}</div>
                                     <div class="small text-muted">
-                                        {{ $purchase->vehicle?->brand?->name ?: 'No brand' }} / {{ $purchase->vehicle?->category?->name ?: 'No category' }}
+                                        {{ $purchase->vehicle?->brand?->name ?: 'No brand' }}
                                     </div>
                                 </td>
                                 <td>
@@ -121,14 +114,20 @@
                                 <td>{{ number_format((float) ($purchase->modifying_costs_sum ?? 0), 2) }}</td>
                                 <td>{{ $purchase->pictures_count }}</td>
                                 <td class="text-end">
-                                    <div class="btn-group">
-                                        <a href="{{ route('purchases.show', $purchase) }}" class="btn btn-sm btn-outline-primary">View</a>
-                                        <a href="{{ route('purchases.edit', $purchase) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                                        <form method="POST" action="{{ route('purchases.destroy', $purchase) }}" onsubmit="return confirm('Delete this purchase record?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                        </form>
+                                    <div class="d-inline-flex gap-1">
+                                        @can('view purchases')
+                                            <a href="{{ route('purchases.show', $purchase) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                        @endcan
+                                        @can('edit purchases')
+                                            <a href="{{ route('purchases.edit', $purchase) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                        @endcan
+                                        @can('delete purchases')
+                                            <form method="POST" action="{{ route('purchases.destroy', $purchase) }}" class="d-inline" onsubmit="return confirm('Delete this purchase record?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            </form>
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>
@@ -138,7 +137,9 @@
                                     <div class="text-muted mb-3">
                                         {{ $hasFilters ? 'No purchase records match the current filters.' : 'No purchase records found.' }}
                                     </div>
-                                    <a href="{{ route('purchases.create') }}" class="btn btn-primary">Create the first purchase</a>
+                                    @can('create purchases')
+                                        <a href="{{ route('purchases.create') }}" class="btn btn-primary">Create the first purchase</a>
+                                    @endcan
                                 </td>
                             </tr>
                         @endforelse

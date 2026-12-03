@@ -454,7 +454,7 @@
         <div class="print-toolbar">
             <div class="toolbar-heading">
                 <strong>Vehicle Sales Invoice</strong>
-                <span class="toolbar-subtitle">{{ $sell->invoice_number }} | {{ $sell->name }} | Demo-style A4 cash memo layout</span>
+                <span class="toolbar-subtitle">{{ $sell->invoice_number }} | {{ $sell->name }} | A4 cash memo layout</span>
             </div>
             <div class="toolbar-actions">
                 <div class="copy-selector">
@@ -549,8 +549,8 @@
                                                 <div class="line-value">{{ $sell->vehicle?->display_name ?: 'N/A' }}</div>
                                             </div>
                                             <div class="line-row">
-                                                <div class="line-label">Brand / Category</div>
-                                                <div class="line-value">{{ $sell->vehicle?->brand?->name ?: 'N/A' }} / {{ $sell->vehicle?->category?->name ?: 'N/A' }}</div>
+                                                <div class="line-label">Brand</div>
+                                                <div class="line-value">{{ $sell->vehicle?->brand?->name ?: 'N/A' }}</div>
                                             </div>
                                             <div class="line-row">
                                                 <div class="line-label">Model / Color</div>
@@ -606,10 +606,12 @@
                                                 <div class="line-label">Total Price</div>
                                                 <div class="line-value">{{ $currencyCode }} {{ number_format($totalAmount, 2) }}</div>
                                             </div>
-                                            <div class="line-row">
-                                                <div class="line-label">Unit Price</div>
-                                                <div class="line-value">{{ $currencyCode }} {{ number_format($unitPrice, 2) }}</div>
-                                            </div>
+                                            @if ($businessSetting->show_quantity_fields ?? true)
+                                                <div class="line-row">
+                                                    <div class="line-label">Unit Price</div>
+                                                    <div class="line-value">{{ $currencyCode }} {{ number_format($unitPrice, 2) }}</div>
+                                                </div>
+                                            @endif
                                             <div class="line-row">
                                                 <div class="line-label">Received</div>
                                                 <div class="line-value">{{ $receivedAmount }}</div>

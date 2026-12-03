@@ -11,9 +11,11 @@
     <div class="card card-outline card-primary">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">System Users</h3>
-            <a href="{{ route('users.create') }}" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i>New User
-            </a>
+            @can('create users')
+                <a href="{{ route('users.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-1"></i>New User
+                </a>
+            @endcan
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -43,6 +45,9 @@
                                     @empty
                                         <span class="badge text-bg-secondary">No role</span>
                                     @endforelse
+                                    @if ($user->permissions->isNotEmpty())
+                                        <span class="badge text-bg-info">+{{ $user->permissions->count() }} direct</span>
+                                    @endif
                                 </td>
                                 <td>{{ $user->defaultLocation?->display_name ?: 'Not set' }}</td>
                                 <td>
@@ -54,13 +59,17 @@
                                 </td>
                                 <td>{{ $user->created_at?->format('d M Y') }}</td>
                                 <td class="text-end">
-                                    <div class="btn-group">
-                                        <a href="{{ route('users.edit', $user) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                                        <form method="POST" action="{{ route('users.destroy', $user) }}" onsubmit="return confirm('Delete this user?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" @disabled($user->id === auth()->id())>Delete</button>
-                                        </form>
+                                    <div class="d-inline-flex gap-1">
+                                        @can('edit users')
+                                            <a href="{{ route('users.edit', $user) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                        @endcan
+                                        @can('delete users')
+                                            <form method="POST" action="{{ route('users.destroy', $user) }}" class="d-inline" onsubmit="return confirm('Delete this user?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" @disabled($user->id === auth()->id())>Delete</button>
+                                            </form>
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>
@@ -68,7 +77,9 @@
                             <tr>
                                 <td colspan="7" class="text-center py-5">
                                     <div class="text-muted mb-3">No users found.</div>
-                                    <a href="{{ route('users.create') }}" class="btn btn-primary">Create the first user</a>
+                                    @can('create users')
+                                        <a href="{{ route('users.create') }}" class="btn btn-primary">Create the first user</a>
+                                    @endcan
                                 </td>
                             </tr>
                         @endforelse

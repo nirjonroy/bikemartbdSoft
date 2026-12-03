@@ -11,12 +11,19 @@ class LocationController extends Controller
 {
     public function index()
     {
+        $user = auth()->user();
+
+        $query = Location::query()
+            ->withCount(['users', 'purchases', 'sells'])
+            ->orderBy('name');
+
+        if ($user && ! $user->hasRole('super-admin')) {
+            $query->whereHas('users', fn ($userQuery) => $userQuery->where('users.id', $user->id));
+        }
+
         return view('locations.index', [
             'businessSetting' => $this->getBusinessSetting(),
-            'locations' => Location::query()
-                ->withCount(['users', 'purchases', 'sells'])
-                ->orderBy('name')
-                ->paginate(12),
+            'locations' => $query->paginate(12),
         ]);
     }
 
@@ -30,25 +37,34 @@ class LocationController extends Controller
 
     public function store(Request $request)
     {
-        $location = Location::create($this->validatedData($request));
+        $validated = $this->validatedData($request);
+        $validated['is_active'] = $request->boolean('is_active', true);
+
+        $location = Location::create($validated);
 
         if (auth()->check() && ! auth()->user()->hasRole('super-admin')) {
             auth()->user()->locations()->syncWithoutDetaching([$location->id]);
 
-            if (! auth()->user()->default_location_id) {
+            if (! auth()->user()->default_location_id && $location->is_active) {
                 auth()->user()->update(['default_location_id' => $location->id]);
             }
         }
 
-        $this->setActiveLocation($location->id);
+        if ($location->is_active) {
+            $this->setActiveLocation($location->id);
+        }
 
-        return redirect()
-            ->route('locations.edit', $location)
-            ->with('status', 'Location created successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit locations', 'route' => 'locations.edit', 'params' => $location],
+            ['permission' => 'view locations', 'route' => 'locations.index'],
+            ['permission' => 'create locations', 'route' => 'locations.create'],
+        ], 'Location created successfully.');
     }
 
     public function edit(Location $location)
     {
+        $this->authorizeLocationAccess($location);
+
         return view('locations.edit', [
             'businessSetting' => $this->getBusinessSetting(),
             'location' => $location,
@@ -57,19 +73,41 @@ class LocationController extends Controller
 
     public function update(Request $request, Location $location)
     {
-        $location->update($this->validatedData($request, $location));
+        $this->authorizeLocationAccess($location);
 
-        return redirect()
-            ->route('locations.edit', $location)
-            ->with('status', 'Location updated successfully.');
+        $validated = $this->validatedData($request, $location);
+        $isActive = $request->boolean('is_active');
+
+        if (! $isActive && $location->is_active && Location::query()->where('is_active', true)->count() <= 1) {
+            return redirect()
+                ->route('locations.edit', $location)
+                ->withInput()
+                ->withErrors(['is_active' => 'At least one active location must remain in the system.']);
+        }
+
+        $validated['is_active'] = $isActive;
+        $location->update($validated);
+
+        return $this->redirectAfterSave([
+            ['permission' => 'edit locations', 'route' => 'locations.edit', 'params' => $location],
+            ['permission' => 'view locations', 'route' => 'locations.index'],
+        ], 'Location updated successfully.');
     }
 
     public function destroy(Location $location)
     {
+        $this->authorizeLocationAccess($location);
+
         if (Location::query()->count() <= 1) {
             return redirect()
                 ->route('locations.index')
                 ->withErrors(['location' => 'At least one location must remain in the system.']);
+        }
+
+        if ($location->users()->exists() || $location->purchases()->exists() || $location->sells()->exists()) {
+            return redirect()
+                ->route('locations.index')
+                ->withErrors(['location' => 'This location is already linked to users or transactions and cannot be deleted.']);
         }
 
         try {
@@ -100,6 +138,20 @@ class LocationController extends Controller
         return redirect()
             ->route('dashboard')
             ->with('status', 'Working location scope updated successfully.');
+    }
+
+    private function authorizeLocationAccess(Location $location): void
+    {
+        $user = auth()->user();
+
+        if (! $user || $user->hasRole('super-admin')) {
+            return;
+        }
+
+        abort_unless(
+            $user->locations()->where('locations.id', $location->id)->exists(),
+            403
+        );
     }
 
     private function validatedData(Request $request, ?Location $location = null): array

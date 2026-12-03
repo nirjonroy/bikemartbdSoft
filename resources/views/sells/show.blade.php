@@ -15,7 +15,9 @@
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Vehicle Information</h3>
                     @if ($sell->vehicle)
-                        <a href="{{ route('vehicles.show', $sell->vehicle) }}" class="btn btn-sm btn-outline-primary">View Vehicle</a>
+                        @can('view vehicles')
+                            <a href="{{ route('vehicles.show', $sell->vehicle) }}" class="btn btn-sm btn-outline-primary">View Vehicle</a>
+                        @endcan
                     @endif
                 </div>
                 <div class="card-body">
@@ -26,9 +28,6 @@
 
                             <dt class="col-sm-5">Brand</dt>
                             <dd class="col-sm-7">{{ $sell->vehicle->brand?->name ?: 'N/A' }}</dd>
-
-                            <dt class="col-sm-5">Category</dt>
-                            <dd class="col-sm-7">{{ $sell->vehicle->category?->name ?: 'N/A' }}</dd>
 
                             <dt class="col-sm-5">Registration</dt>
                             <dd class="col-sm-7">{{ $sell->vehicle->registration_number ?: 'N/A' }}</dd>
@@ -107,8 +106,12 @@
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Picture and Documents</h3>
                     <div class="d-flex gap-2">
-                        <a href="{{ route('sells.invoice', $sell) }}" target="_blank" class="btn btn-sm btn-dark">Print Invoice</a>
-                        <a href="{{ route('sells.edit', $sell) }}" class="btn btn-sm btn-primary">Edit Sale</a>
+                        @can('print sales invoice')
+                            <a href="{{ route('sells.invoice', $sell) }}" target="_blank" class="btn btn-sm btn-dark">Print Invoice</a>
+                        @endcan
+                        @can('edit sales')
+                            <a href="{{ route('sells.edit', $sell) }}" class="btn btn-sm btn-primary">Edit Sale</a>
+                        @endcan
                     </div>
                 </div>
                 <div class="card-body">

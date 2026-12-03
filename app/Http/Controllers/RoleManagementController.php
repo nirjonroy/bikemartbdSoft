@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\PermissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Spatie\Permission\Models\Permission;
@@ -37,11 +38,13 @@ class RoleManagementController extends Controller
             'guard_name' => 'web',
         ]);
 
-        $role->syncPermissions($validated['permissions']);
+        $role->syncPermissions($validated['permissions'] ?? []);
 
-        return redirect()
-            ->route('roles.edit', $role)
-            ->with('status', 'Role created successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit roles', 'route' => 'roles.edit', 'params' => $role],
+            ['permission' => 'view roles', 'route' => 'roles.index'],
+            ['permission' => 'create roles', 'route' => 'roles.create'],
+        ], 'Role created successfully.');
     }
 
     public function edit(Role $role)
@@ -58,19 +61,39 @@ class RoleManagementController extends Controller
     {
         $validated = $this->validatedData($request, $role);
 
+        if ($role->name === 'super-admin' && $validated['name'] !== 'super-admin') {
+            return redirect()
+                ->route('roles.edit', $role)
+                ->withInput()
+                ->withErrors(['name' => 'The super-admin role cannot be renamed.']);
+        }
+
         $role->update([
             'name' => $validated['name'],
         ]);
 
-        $role->syncPermissions($validated['permissions']);
+        $role->syncPermissions($validated['permissions'] ?? []);
 
-        return redirect()
-            ->route('roles.edit', $role)
-            ->with('status', 'Role updated successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit roles', 'route' => 'roles.edit', 'params' => $role],
+            ['permission' => 'view roles', 'route' => 'roles.index'],
+        ], 'Role updated successfully.');
     }
 
     public function destroy(Role $role)
     {
+        if ($role->name === 'super-admin') {
+            return redirect()
+                ->route('roles.index')
+                ->withErrors(['role' => 'The super-admin role cannot be deleted.']);
+        }
+
+        if ($role->users()->exists()) {
+            return redirect()
+                ->route('roles.index')
+                ->withErrors(['role' => 'This role is currently assigned to one or more users and cannot be deleted.']);
+        }
+
         $role->delete();
 
         return redirect()
@@ -80,18 +103,26 @@ class RoleManagementController extends Controller
 
     private function formViewData(array $overrides = []): array
     {
+        $permissions = Permission::query()->orderBy('name')->get();
+
         return array_merge([
             'businessSetting' => $this->getBusinessSetting(),
-            'permissions' => Permission::query()->orderBy('name')->get(),
+            'permissions' => $permissions,
+            'permissionGroups' => PermissionCatalog::groupsForPermissions($permissions),
         ], $overrides);
     }
 
     private function validatedData(Request $request, ?Role $role = null): array
     {
         return $request->validate([
-            'name' => ['required', 'string', 'max:255', Rule::unique('roles', 'name')->ignore($role)],
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('roles', 'name')->where('guard_name', 'web')->ignore($role),
+            ],
             'permissions' => ['nullable', 'array'],
-            'permissions.*' => ['string', Rule::exists('permissions', 'name')],
+            'permissions.*' => ['string', Rule::exists('permissions', 'name')->where('guard_name', 'web')],
         ]);
     }
 }

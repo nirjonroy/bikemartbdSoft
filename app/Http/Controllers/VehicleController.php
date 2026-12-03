@@ -3,10 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Brand;
-use App\Models\Category;
 use App\Models\Vehicle;
-use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class VehicleController extends Controller
 {
@@ -15,23 +14,23 @@ class VehicleController extends Controller
         $activeLocation = $this->getActiveLocation();
         $selectedLocationIds = $this->getSelectedLocationIds();
 
+        if ($selectedLocationIds->isEmpty()) {
+            return $this->missingLocationResponse();
+        }
+
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
-            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
         ]);
 
         $search = trim((string) ($filters['search'] ?? ''));
         $brandId = (int) ($filters['brand_id'] ?? 0);
-        $categoryId = (int) ($filters['category_id'] ?? 0);
         $vehicleQuery = Vehicle::query()
-            ->with(['brand', 'category'])
-            ->when($selectedLocationIds->isNotEmpty(), function ($query) use ($selectedLocationIds) {
-                $query->withCount([
-                    'purchases as purchases_count' => fn ($purchaseQuery) => $purchaseQuery->whereIn('location_id', $selectedLocationIds->all()),
-                    'sells as sells_count' => fn ($sellQuery) => $sellQuery->whereIn('location_id', $selectedLocationIds->all()),
-                ]);
-            }, fn ($query) => $query->withCount(['purchases', 'sells']));
+            ->with(['brand'])
+            ->withCount([
+                'purchases as purchases_count' => fn ($purchaseQuery) => $purchaseQuery->whereIn('location_id', $selectedLocationIds->all()),
+                'sells as sells_count' => fn ($sellQuery) => $sellQuery->whereIn('location_id', $selectedLocationIds->all()),
+            ]);
 
         return view('vehicles.index', [
             'businessSetting' => $this->getBusinessSetting(),
@@ -47,21 +46,17 @@ class VehicleController extends Controller
                             ->orWhere('engine_number', 'like', "%{$search}%")
                             ->orWhere('chassis_number', 'like', "%{$search}%")
                             ->orWhere('color', 'like', "%{$search}%")
-                            ->orWhereHas('brand', fn ($brandQuery) => $brandQuery->where('name', 'like', "%{$search}%"))
-                            ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery->where('name', 'like', "%{$search}%"));
+                            ->orWhereHas('brand', fn ($brandQuery) => $brandQuery->where('name', 'like', "%{$search}%"));
                     });
                 })
                 ->when($brandId > 0, fn ($query) => $query->where('brand_id', $brandId))
-                ->when($categoryId > 0, fn ($query) => $query->where('category_id', $categoryId))
                 ->latest()
                 ->paginate(12)
                 ->withQueryString(),
             'search' => $search,
             'selectedBrandId' => $brandId ?: null,
-            'selectedCategoryId' => $categoryId ?: null,
-            'hasFilters' => $search !== '' || $brandId > 0 || $categoryId > 0,
+            'hasFilters' => $search !== '' || $brandId > 0,
             'brands' => Brand::query()->orderBy('name')->get(),
-            'categories' => Category::query()->orderBy('name')->get(),
         ]);
     }
 
@@ -76,15 +71,17 @@ class VehicleController extends Controller
     {
         $vehicle = Vehicle::create($this->validatedData($request));
 
-        return redirect()
-            ->route('vehicles.show', $vehicle)
-            ->with('status', 'Vehicle created successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'view vehicles', 'route' => 'vehicles.show', 'params' => $vehicle],
+            ['permission' => 'edit vehicles', 'route' => 'vehicles.edit', 'params' => $vehicle],
+            ['permission' => 'create vehicles', 'route' => 'vehicles.create'],
+        ], 'Vehicle created successfully.');
     }
 
     public function quickStore(Request $request): JsonResponse
     {
         $vehicle = Vehicle::create($this->validatedData($request));
-        $vehicle->load(['brand', 'category']);
+        $vehicle->load(['brand']);
 
         return response()->json([
             'message' => 'Vehicle created successfully.',
@@ -97,23 +94,25 @@ class VehicleController extends Controller
         $activeLocation = $this->getActiveLocation();
         $selectedLocationIds = $this->getSelectedLocationIds();
 
-        $vehicle = Vehicle::query()
-            ->with(['brand', 'category'])
-            ->when($selectedLocationIds->isNotEmpty(), fn ($query) => $query->withStockForLocation($selectedLocationIds->all()))
-            ->findOrFail($vehicle->id);
+        if ($selectedLocationIds->isEmpty()) {
+            return $this->missingLocationResponse();
+        }
 
         $vehicle->load([
+            'brand',
             'purchases' => function ($query) use ($selectedLocationIds) {
                 $query
                     ->with(['vehicle', 'location'])
-                    ->when($selectedLocationIds->isNotEmpty(), fn ($purchaseQuery) => $purchaseQuery->whereIn('location_id', $selectedLocationIds->all()))
-                    ->latest('purchasing_date');
+                    ->whereIn('location_id', $selectedLocationIds->all())
+                    ->latest('purchasing_date')
+                    ->latest('id');
             },
             'sells' => function ($query) use ($selectedLocationIds) {
                 $query
                     ->with(['vehicle', 'location'])
-                    ->when($selectedLocationIds->isNotEmpty(), fn ($sellQuery) => $sellQuery->whereIn('location_id', $selectedLocationIds->all()))
-                    ->latest('selling_date');
+                    ->whereIn('location_id', $selectedLocationIds->all())
+                    ->latest('selling_date')
+                    ->latest('id');
             },
         ]);
 
@@ -126,7 +125,7 @@ class VehicleController extends Controller
 
     public function edit(Vehicle $vehicle)
     {
-        $vehicle->load(['brand', 'category']);
+        $vehicle->load(['brand']);
 
         return view('vehicles.edit', $this->formViewData([
             'vehicle' => $vehicle,
@@ -137,9 +136,10 @@ class VehicleController extends Controller
     {
         $vehicle->update($this->validatedData($request));
 
-        return redirect()
-            ->route('vehicles.show', $vehicle)
-            ->with('status', 'Vehicle updated successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'view vehicles', 'route' => 'vehicles.show', 'params' => $vehicle],
+            ['permission' => 'edit vehicles', 'route' => 'vehicles.edit', 'params' => $vehicle],
+        ], 'Vehicle updated successfully.');
     }
 
     public function destroy(Vehicle $vehicle)
@@ -156,7 +156,6 @@ class VehicleController extends Controller
         return array_merge([
             'businessSetting' => $this->getBusinessSetting(),
             'brands' => Brand::query()->orderBy('name')->get(),
-            'categories' => Category::query()->orderBy('name')->get(),
         ], $overrides);
     }
 
@@ -164,7 +163,6 @@ class VehicleController extends Controller
     {
         return $request->validate([
             'brand_id' => ['required', 'exists:brands,id'],
-            'category_id' => ['required', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:255'],
             'code' => ['nullable', 'string', 'max:100'],
             'model' => ['nullable', 'string', 'max:255'],
@@ -179,18 +177,24 @@ class VehicleController extends Controller
 
     private function vehiclePayload(Vehicle $vehicle): array
     {
+        $brandName = $vehicle->brand?->name ?: 'No brand';
+
         return [
             'id' => (int) $vehicle->id,
-            'label' => $vehicle->display_name . ' | ' . ($vehicle->brand?->name ?: 'No brand') . ' / ' . ($vehicle->category?->name ?: 'No category'),
-            'brand_name' => $vehicle->brand?->name ?: 'No brand',
-            'category_name' => $vehicle->category?->name ?: 'No category',
+            'label' => $vehicle->display_name . ' | ' . $brandName,
+            'search' => strtolower(implode(' ', array_filter([
+                $vehicle->name,
+                $vehicle->code,
+                $vehicle->model,
+                $vehicle->registration_number,
+                $vehicle->engine_number,
+                $vehicle->chassis_number,
+                $vehicle->color,
+                $brandName,
+            ]))),
+            'brand_name' => $brandName,
             'registration_number' => $vehicle->registration_number ?: 'Not added',
             'engine_number' => $vehicle->engine_number ?: 'Not added',
-            'purchased_quantity' => 0,
-            'sold_quantity' => 0,
-            'available_stock_quantity' => 0,
-            'stock_status' => 'Not Purchased',
-            'stock_badge_class' => 'text-bg-secondary',
         ];
     }
 }

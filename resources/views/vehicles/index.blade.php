@@ -11,9 +11,11 @@
     <div class="card card-outline card-primary">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">Vehicle Catalog</h3>
-            <a href="{{ route('vehicles.create') }}" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i>New Vehicle
-            </a>
+            @can('create vehicles')
+                <a href="{{ route('vehicles.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-1"></i>New Vehicle
+                </a>
+            @endcan
         </div>
         <div class="card-body border-bottom">
             <form method="GET" action="{{ route('vehicles.index') }}">
@@ -38,15 +40,6 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-lg-3">
-                        <label for="category_id" class="form-label">Category</label>
-                        <select id="category_id" name="category_id" class="form-select">
-                            <option value="">All categories</option>
-                            @foreach ($categories as $category)
-                                <option value="{{ $category->id }}" @selected((string) $selectedCategoryId === (string) $category->id)>{{ $category->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
                     <div class="col-lg-3 d-flex gap-2">
                         <button type="submit" class="btn btn-primary">
                             <i class="bi bi-funnel me-1"></i>Filter
@@ -66,12 +59,9 @@
                         <tr>
                             <th>Vehicle</th>
                             <th>Brand</th>
-                            <th>Category</th>
                             <th>Registration</th>
-                            @if ($businessSetting->show_stock_information ?? true)
-                                <th>Purchases</th>
-                                <th>Sales</th>
-                            @endif
+                            <th>Purchases</th>
+                            <th>Sales</th>
                             <th class="text-end">Actions</th>
                         </tr>
                     </thead>
@@ -88,31 +78,36 @@
                                     </div>
                                 </td>
                                 <td>{{ $vehicle->brand->name }}</td>
-                                <td>{{ $vehicle->category->name }}</td>
                                 <td>{{ $vehicle->registration_number ?: 'Not added' }}</td>
-                                @if ($businessSetting->show_stock_information ?? true)
-                                    <td>{{ $vehicle->purchases_count }}</td>
-                                    <td>{{ $vehicle->sells_count }}</td>
-                                @endif
+                                <td>{{ $vehicle->purchases_count }}</td>
+                                <td>{{ $vehicle->sells_count }}</td>
                                 <td class="text-end">
-                                    <div class="btn-group">
-                                        <a href="{{ route('vehicles.show', $vehicle) }}" class="btn btn-sm btn-outline-primary">View</a>
-                                        <a href="{{ route('vehicles.edit', $vehicle) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                                        <form method="POST" action="{{ route('vehicles.destroy', $vehicle) }}" onsubmit="return confirm('Delete this vehicle?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                        </form>
+                                    <div class="d-inline-flex gap-1">
+                                        @can('view vehicles')
+                                            <a href="{{ route('vehicles.show', $vehicle) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                        @endcan
+                                        @can('edit vehicles')
+                                            <a href="{{ route('vehicles.edit', $vehicle) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                        @endcan
+                                        @can('delete vehicles')
+                                            <form method="POST" action="{{ route('vehicles.destroy', $vehicle) }}" class="d-inline" onsubmit="return confirm('Delete this vehicle?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            </form>
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                        <td colspan="{{ ($businessSetting->show_stock_information ?? true) ? '7' : '5' }}" class="text-center py-5">
+                                <td colspan="6" class="text-center py-5">
                                     <div class="text-muted mb-3">
                                         {{ $hasFilters ? 'No vehicles match the current filters.' : 'No vehicles found.' }}
                                     </div>
-                                    <a href="{{ route('vehicles.create') }}" class="btn btn-primary">Create the first vehicle</a>
+                                    @can('create vehicles')
+                                        <a href="{{ route('vehicles.create') }}" class="btn btn-primary">Create the first vehicle</a>
+                                    @endcan
                                 </td>
                             </tr>
                         @endforelse

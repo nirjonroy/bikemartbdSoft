@@ -10,11 +10,13 @@
 @php
     $currencyCode = $businessSetting->currency_code ?: 'BDT';
     $money = fn (float $amount) => $currencyCode . ' ' . number_format($amount, 2);
-    $showStockAlerts = filled($stockAlertChart);
-    $dailyMaxAbs = max(array_map(fn ($value) => abs((float) $value), $dailyProfitLossChart['values'])) ?: 1;
-    $weeklyMaxAbs = max(array_map(fn ($value) => abs((float) $value), $weeklyProfitLossChart['values'])) ?: 1;
-    $trendingMax = max($trendingItemsChart['values'] ?: [0]) ?: 1;
-    $stockMax = $showStockAlerts ? max($stockAlertChart['values'] ?: [0]) ?: 1 : 1;
+    $showQuantity = $businessSetting->show_quantity_fields ?? true;
+    $dailyMaxAbs = max(array_map(fn ($value) => abs((float) $value), $dailySalesChart['values'])) ?: 1;
+    $weeklyMaxAbs = max(array_map(fn ($value) => abs((float) $value), $weeklySalesChart['values'])) ?: 1;
+    $trendingMetricValues = $showQuantity
+        ? ($trendingItemsChart['values'] ?: [0])
+        : array_map(fn ($item) => (float) ($item['revenue'] ?? 0), $trendingItemsChart['items']);
+    $trendingMax = max($trendingMetricValues ?: [0]) ?: 1;
 @endphp
 
 @push('styles')
@@ -108,7 +110,7 @@
             display: flex;
             gap: 0.65rem;
             align-items: flex-end;
-            min-height: 270px;
+            min-height: 220px;
             padding-top: 0.5rem;
             overflow-x: auto;
         }
@@ -122,133 +124,95 @@
             text-align: center;
             font-size: 0.72rem;
             font-weight: 700;
-            margin-bottom: 0.55rem;
-            min-height: 2.1rem;
-            display: flex;
-            align-items: flex-end;
-            justify-content: center;
-        }
-
-        .balance-value.is-positive {
-            color: #198754;
-        }
-
-        .balance-value.is-negative {
-            color: #dc3545;
+            margin-bottom: 0.4rem;
+            white-space: nowrap;
         }
 
         .balance-track {
-            position: relative;
-            height: 210px;
-            border-radius: 1rem;
-            background:
-                linear-gradient(180deg, rgba(25, 135, 84, 0.04), transparent 42%),
-                linear-gradient(0deg, rgba(220, 53, 69, 0.05), transparent 42%),
-                #f8fafc;
-            border: 1px solid #e9ecef;
-            overflow: hidden;
-        }
-
-        .balance-track::after {
-            content: "";
-            position: absolute;
-            left: 8px;
-            right: 8px;
-            top: 50%;
-            border-top: 1px dashed rgba(108, 117, 125, 0.45);
+            height: 150px;
+            border-radius: 0.85rem;
+            background: #f8fafc;
+            border: 1px solid rgba(15, 23, 42, 0.06);
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            padding: 0.5rem 0.25rem;
         }
 
         .balance-bar {
-            position: absolute;
-            left: 22%;
-            width: 56%;
-            box-shadow: 0 12px 22px rgba(15, 23, 42, 0.08);
+            width: 60%;
+            min-width: 14px;
+            max-width: 28px;
+            border-radius: 0.45rem;
+            background: linear-gradient(180deg, #0d6efd 0%, #60a5fa 100%);
         }
 
-        .balance-bar.is-positive {
-            bottom: 50%;
-            border-radius: 14px 14px 6px 6px;
-            background: linear-gradient(180deg, #34d399, #198754);
-        }
-
-        .balance-bar.is-negative {
-            top: 50%;
-            border-radius: 6px 6px 14px 14px;
-            background: linear-gradient(180deg, #f87171, #dc3545);
+        .balance-bar.is-success {
+            background: linear-gradient(180deg, #198754 0%, #34d399 100%);
         }
 
         .balance-label {
             text-align: center;
             color: #6c757d;
-            font-size: 0.74rem;
-            font-weight: 600;
-            margin-top: 0.7rem;
+            font-size: 0.72rem;
+            margin-top: 0.45rem;
+            white-space: nowrap;
         }
 
         .stats-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-            gap: 0.85rem;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 0.75rem;
         }
 
         .stats-tile {
-            padding: 0.9rem 1rem;
-            border-radius: 0.95rem;
+            padding: 0.75rem 0.85rem;
+            border-radius: 0.85rem;
             background: #f8fafc;
-            border: 1px solid #eef2f7;
+            border: 1px solid rgba(15, 23, 42, 0.05);
         }
 
         .stats-tile span {
             display: block;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
             color: #6c757d;
-            font-size: 0.78rem;
-            margin-bottom: 0.35rem;
+            margin-bottom: 0.25rem;
         }
 
         .stats-tile strong {
-            font-size: 1rem;
-            font-weight: 700;
+            font-size: 0.95rem;
         }
 
         .signal-stack {
-            display: grid;
-            gap: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.95rem;
         }
 
         .signal-row {
-            padding: 0.95rem 1rem;
-            border-radius: 1rem;
-            background: #fafcff;
-            border: 1px solid #edf2f7;
+            padding: 0.85rem 1rem;
+            border-radius: 0.9rem;
+            background: #f8fafc;
+            border: 1px solid rgba(15, 23, 42, 0.05);
         }
 
         .signal-meter {
-            height: 0.75rem;
+            height: 8px;
             border-radius: 999px;
-            background: #edf2f7;
+            background: #e2e8f0;
             overflow: hidden;
         }
 
         .signal-fill {
             display: block;
             height: 100%;
-            border-radius: inherit;
+            border-radius: 999px;
         }
 
         .signal-fill.is-primary {
-            background: linear-gradient(90deg, #0d6efd, #4dabf7);
-        }
-
-        .signal-fill.is-danger {
-            background: linear-gradient(90deg, #dc3545, #f87171);
-        }
-
-        .signal-fill.is-warning {
-            background: linear-gradient(90deg, #fd7e14, #ffc107);
-        }
-
-        .signal-fill.is-success {
-            background: linear-gradient(90deg, #198754, #34d399);
+            background: linear-gradient(90deg, #0d6efd, #38bdf8);
         }
 
         .utility-card {
@@ -295,22 +259,22 @@
         </div>
 
         <div class="col-lg-3 col-6">
-            <div class="small-box text-bg-warning">
-                <div class="inner">
-                    <h3>{{ $categoryCount }}</h3>
-                    <p>Categories</p>
-                </div>
-                <i class="small-box-icon bi bi-diagram-3"></i>
-            </div>
-        </div>
-
-        <div class="col-lg-3 col-6">
             <div class="small-box text-bg-info">
                 <div class="inner">
                     <h3>{{ $vehicleCount }}</h3>
                     <p>Vehicles / Products</p>
                 </div>
                 <i class="small-box-icon bi bi-bicycle"></i>
+            </div>
+        </div>
+
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-warning">
+                <div class="inner">
+                    <h3>{{ $saleCount }}</h3>
+                    <p>Sales Records</p>
+                </div>
+                <i class="small-box-icon bi bi-cash-stack"></i>
             </div>
         </div>
     </div>
@@ -325,31 +289,23 @@
                     </span>
                     <h2 class="analytics-title">{{ $businessSetting->display_name }}</h2>
                     <p class="text-muted mb-0">
-                        Daily and weekly performance signals for <strong>{{ $locationScopeLabel }}</strong>.
-                        The profit views use estimated cost of sales based on recorded purchase costs.
+                        Daily and weekly sales activity for <strong>{{ $locationScopeLabel }}</strong>.
                     </p>
                 </div>
                 <div class="col-xl-7">
                     <div class="analytics-summary-grid">
                         <div class="analytics-chip">
-                            <span>Today Profit / Loss</span>
-                            <strong class="{{ $todayProfitLoss >= 0 ? 'text-success' : 'text-danger' }}">{{ $money($todayProfitLoss) }}</strong>
+                            <span>Today Sales</span>
+                            <strong class="text-success">{{ $money($todaySales) }}</strong>
                         </div>
                         <div class="analytics-chip">
-                            <span>This Week Profit / Loss</span>
-                            <strong class="{{ $currentWeekProfitLoss >= 0 ? 'text-success' : 'text-danger' }}">{{ $money($currentWeekProfitLoss) }}</strong>
+                            <span>This Week Sales</span>
+                            <strong class="text-primary">{{ $money($currentWeekSales) }}</strong>
                         </div>
-                        @if ($showStockAlerts)
-                            <div class="analytics-chip">
-                                <span>Open Stock Alerts</span>
-                                <strong class="{{ $openStockAlerts > 0 ? 'text-danger' : 'text-success' }}">{{ $openStockAlerts }}</strong>
-                            </div>
-                        @else
-                            <div class="analytics-chip">
-                                <span>Purchase Records</span>
-                                <strong>{{ $purchaseCount }}</strong>
-                            </div>
-                        @endif
+                        <div class="analytics-chip">
+                            <span>Purchase Records</span>
+                            <strong>{{ $purchaseCount }}</strong>
+                        </div>
                         <div class="analytics-chip">
                             <span>Top Trending Item</span>
                             <strong>{{ $topTrendingItem }}</strong>
@@ -360,36 +316,33 @@
         </div>
     </div>
 
-    <div class="row">
+    <div class="row g-3 mb-3">
         <div class="col-xl-8">
             <div class="card card-outline card-primary chart-card h-100">
                 <div class="card-header d-flex justify-content-between">
                     <div class="chart-title-wrap">
-                        <div class="chart-kicker">Last {{ count($dailyProfitLossChart['labels']) }} Days</div>
-                        <h3 class="card-title">Daily Profit / Loss</h3>
-                        <p class="chart-subtitle">Estimated daily margin trend from sales against average purchase cost.</p>
+                        <div class="chart-kicker">Last {{ count($dailySalesChart['labels']) }} Days</div>
+                        <h3 class="card-title">Daily Sales</h3>
+                        <p class="chart-subtitle">Daily sales revenue trend across the selected branch scope.</p>
                     </div>
-                    @can('view reports')
-                        <a href="{{ route('reports.profit-loss') }}" class="btn btn-sm btn-outline-primary">Full Report</a>
+                    @can('view purchase sale report')
+                        <a href="{{ route('reports.purchase-sale') }}" class="btn btn-sm btn-outline-primary">Full Report</a>
                     @endcan
                 </div>
                 <div class="card-body">
                     <div class="balance-chart">
-                        @foreach ($dailyProfitLossChart['labels'] as $index => $label)
+                        @foreach ($dailySalesChart['labels'] as $index => $label)
                             @php
-                                $value = (float) $dailyProfitLossChart['values'][$index];
-                                $barHeight = max((int) round((abs($value) / $dailyMaxAbs) * 88), $value == 0.0 ? 0 : 8);
+                                $value = (float) $dailySalesChart['values'][$index];
+                                $barHeight = max((int) round((abs($value) / $dailyMaxAbs) * 124), $value == 0.0 ? 0 : 8);
                             @endphp
                             <div class="balance-column">
-                                <div class="balance-value {{ $value >= 0 ? 'is-positive' : 'is-negative' }}">
+                                <div class="balance-value text-primary">
                                     {{ $value == 0.0 ? '0' : number_format($value, 0) }}
                                 </div>
                                 <div class="balance-track">
-                                    @if ($value !== 0.0)
-                                        <div
-                                            class="balance-bar {{ $value >= 0 ? 'is-positive' : 'is-negative' }}"
-                                            style="height: {{ $barHeight }}px;"
-                                        ></div>
+                                    @if ($value > 0.0)
+                                        <div class="balance-bar" style="height: {{ $barHeight }}px;"></div>
                                     @endif
                                 </div>
                                 <div class="balance-label">{{ $label }}</div>
@@ -400,22 +353,16 @@
                 <div class="card-footer">
                     <div class="stats-grid">
                         <div class="stats-tile">
-                            <span>14-Day Net</span>
-                            <strong class="{{ $dailyProfitLossChart['net_profit'] >= 0 ? 'text-success' : 'text-danger' }}">
-                                {{ $money($dailyProfitLossChart['net_profit']) }}
-                            </strong>
+                            <span>14-Day Sales</span>
+                            <strong class="text-primary">{{ $money($dailySalesChart['net_total']) }}</strong>
                         </div>
                         <div class="stats-tile">
                             <span>Best Day</span>
-                            <strong class="text-success">{{ $money($dailyProfitLossChart['best_day_profit']) }}</strong>
+                            <strong class="text-success">{{ $money($dailySalesChart['best_day_total']) }}</strong>
                         </div>
                         <div class="stats-tile">
-                            <span>Worst Day</span>
-                            <strong class="text-danger">{{ $money($dailyProfitLossChart['worst_day_profit']) }}</strong>
-                        </div>
-                        <div class="stats-tile">
-                            <span>Positive vs Negative</span>
-                            <strong>{{ $dailyProfitLossChart['positive_days'] }} / {{ $dailyProfitLossChart['negative_days'] }}</strong>
+                            <span>Active Sale Days</span>
+                            <strong>{{ $dailySalesChart['active_days'] }} / {{ count($dailySalesChart['labels']) }}</strong>
                         </div>
                     </div>
                 </div>
@@ -426,28 +373,25 @@
             <div class="card card-outline card-success chart-card h-100">
                 <div class="card-header d-flex justify-content-between">
                     <div class="chart-title-wrap">
-                        <div class="chart-kicker">Last {{ count($weeklyProfitLossChart['labels']) }} Weeks</div>
-                        <h3 class="card-title">Weekly Profit / Loss</h3>
-                        <p class="chart-subtitle">Weekly trend to spot momentum shifts faster than the detailed reports.</p>
+                        <div class="chart-kicker">Last {{ count($weeklySalesChart['labels']) }} Weeks</div>
+                        <h3 class="card-title">Weekly Sales</h3>
+                        <p class="chart-subtitle">Weekly sales volume for quick momentum comparison.</p>
                     </div>
                 </div>
                 <div class="card-body">
                     <div class="balance-chart">
-                        @foreach ($weeklyProfitLossChart['labels'] as $index => $label)
+                        @foreach ($weeklySalesChart['labels'] as $index => $label)
                             @php
-                                $value = (float) $weeklyProfitLossChart['values'][$index];
-                                $barHeight = max((int) round((abs($value) / $weeklyMaxAbs) * 88), $value == 0.0 ? 0 : 8);
+                                $value = (float) $weeklySalesChart['values'][$index];
+                                $barHeight = max((int) round((abs($value) / $weeklyMaxAbs) * 124), $value == 0.0 ? 0 : 8);
                             @endphp
                             <div class="balance-column">
-                                <div class="balance-value {{ $value >= 0 ? 'is-positive' : 'is-negative' }}">
+                                <div class="balance-value text-success">
                                     {{ $value == 0.0 ? '0' : number_format($value, 0) }}
                                 </div>
                                 <div class="balance-track">
-                                    @if ($value !== 0.0)
-                                        <div
-                                            class="balance-bar {{ $value >= 0 ? 'is-positive' : 'is-negative' }}"
-                                            style="height: {{ $barHeight }}px;"
-                                        ></div>
+                                    @if ($value > 0.0)
+                                        <div class="balance-bar is-success" style="height: {{ $barHeight }}px;"></div>
                                     @endif
                                 </div>
                                 <div class="balance-label">{{ $label }}</div>
@@ -459,23 +403,15 @@
                     <div class="stats-grid">
                         <div class="stats-tile">
                             <span>This Week</span>
-                            <strong class="{{ $weeklyProfitLossChart['current_week_profit'] >= 0 ? 'text-success' : 'text-danger' }}">
-                                {{ $money($weeklyProfitLossChart['current_week_profit']) }}
-                            </strong>
+                            <strong class="text-success">{{ $money($weeklySalesChart['current_week_total']) }}</strong>
                         </div>
                         <div class="stats-tile">
-                            <span>8-Week Net</span>
-                            <strong class="{{ $weeklyProfitLossChart['net_profit'] >= 0 ? 'text-success' : 'text-danger' }}">
-                                {{ $money($weeklyProfitLossChart['net_profit']) }}
-                            </strong>
+                            <span>8-Week Total</span>
+                            <strong class="text-primary">{{ $money($weeklySalesChart['net_total']) }}</strong>
                         </div>
                         <div class="stats-tile">
                             <span>Strongest Week</span>
-                            <strong class="text-success">{{ $money($weeklyProfitLossChart['strongest_week_profit']) }}</strong>
-                        </div>
-                        <div class="stats-tile">
-                            <span>Weakest Week</span>
-                            <strong class="text-danger">{{ $money($weeklyProfitLossChart['weakest_week_profit']) }}</strong>
+                            <strong class="text-success">{{ $money($weeklySalesChart['strongest_week_total']) }}</strong>
                         </div>
                     </div>
                 </div>
@@ -483,16 +419,16 @@
         </div>
     </div>
 
-    <div class="row mt-1">
-        <div class="{{ $showStockAlerts ? 'col-xl-7' : 'col-12' }}">
+    <div class="row g-3 mb-3">
+        <div class="col-12">
             <div class="card card-outline card-info chart-card h-100">
                 <div class="card-header d-flex justify-content-between">
                     <div class="chart-title-wrap">
-                        <div class="chart-kicker">Last {{ 30 }} Days</div>
+                        <div class="chart-kicker">Last 30 Days</div>
                         <h3 class="card-title">Trending Items</h3>
-                        <p class="chart-subtitle">Top-performing vehicles/products based on sold quantity.</p>
+                        <p class="chart-subtitle">Top-performing vehicles/products in the selected branch scope.</p>
                     </div>
-                    @can('view reports')
+                    @can('view trending products report')
                         <a href="{{ route('reports.trending-products') }}" class="btn btn-sm btn-outline-info">View Ranking</a>
                     @endcan
                 </div>
@@ -500,7 +436,8 @@
                     <div class="signal-stack">
                         @forelse ($trendingItemsChart['items'] as $item)
                             @php
-                                $width = max((int) round(($item['sold_quantity'] / $trendingMax) * 100), $item['sold_quantity'] > 0 ? 10 : 0);
+                                $metric = $showQuantity ? (float) $item['sold_quantity'] : (float) $item['revenue'];
+                                $width = max((int) round(($metric / $trendingMax) * 100), $metric > 0 ? 10 : 0);
                             @endphp
                             <div class="signal-row">
                                 <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
@@ -509,7 +446,13 @@
                                         <div class="small text-muted">{{ $item['subtitle'] }}</div>
                                     </div>
                                     <div class="text-end">
-                                        <div class="fw-semibold">{{ $item['sold_quantity'] }} sold</div>
+                                        <div class="fw-semibold">
+                                            @if ($showQuantity)
+                                                {{ $item['sold_quantity'] }} sold
+                                            @else
+                                                {{ $item['sale_records'] }} sale(s)
+                                            @endif
+                                        </div>
                                         <div class="small text-muted">{{ $money($item['revenue']) }}</div>
                                     </div>
                                 </div>
@@ -529,8 +472,8 @@
                             <strong>{{ $trendingItemsChart['top_item'] }}</strong>
                         </div>
                         <div class="stats-tile">
-                            <span>Sold Units in Chart</span>
-                            <strong>{{ $trendingItemsChart['total_units'] }}</strong>
+                            <span>{{ $showQuantity ? 'Sold Units in Chart' : 'Sale Records in Chart' }}</span>
+                            <strong>{{ $showQuantity ? $trendingItemsChart['total_units'] : $trendingItemsChart['total_records'] }}</strong>
                         </div>
                         <div class="stats-tile">
                             <span>Scope</span>
@@ -540,85 +483,9 @@
                 </div>
             </div>
         </div>
-
-        @if ($showStockAlerts)
-            <div class="col-xl-5">
-                <div class="card card-outline card-danger chart-card h-100">
-                    <div class="card-header d-flex justify-content-between">
-                        <div class="chart-title-wrap">
-                            <div class="chart-kicker">Inventory Warning Panel</div>
-                            <h3 class="card-title">Stock Alerts</h3>
-                            <p class="chart-subtitle">Out-of-stock, critical, and low-stock pressure in the selected branch scope.</p>
-                        </div>
-                        @can('manage stock')
-                            <a href="{{ route('stock.index') }}" class="btn btn-sm btn-outline-danger">Open Stock</a>
-                        @endcan
-                    </div>
-                    <div class="card-body">
-                        <div class="signal-stack mb-4">
-                            @foreach ($stockAlertChart['labels'] as $index => $label)
-                                @php
-                                    $value = (int) $stockAlertChart['values'][$index];
-                                    $width = max((int) round(($value / $stockMax) * 100), $value > 0 ? 12 : 0);
-                                    $fillClass = match ($label) {
-                                        'Out of Stock' => 'is-danger',
-                                        'Critical' => 'is-danger',
-                                        'Low' => 'is-warning',
-                                        default => 'is-success',
-                                    };
-                                @endphp
-                                <div class="signal-row">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <div class="fw-semibold">{{ $label }}</div>
-                                        <div class="small text-muted">{{ $value }} item(s)</div>
-                                    </div>
-                                    <div class="signal-meter">
-                                        <span class="signal-fill {{ $fillClass }}" style="width: {{ $width }}%"></span>
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
-
-                        <div class="dashboard-note fw-semibold mb-2">Top alert items</div>
-                        <div class="signal-stack">
-                            @forelse ($stockAlertChart['items'] as $item)
-                                <div class="signal-row">
-                                    <div class="d-flex justify-content-between flex-wrap gap-2">
-                                        <div>
-                                            <div class="fw-semibold">{{ $item['label'] }}</div>
-                                            <div class="small text-muted">{{ $item['subtitle'] }}</div>
-                                        </div>
-                                        <div class="text-end">
-                                            <div class="fw-semibold">{{ $item['available_stock'] }} left</div>
-                                            <div class="small text-muted">{{ $item['status'] }}</div>
-                                        </div>
-                                    </div>
-                                </div>
-                            @empty
-                                <div class="text-muted">No stock alerts are open right now.</div>
-                            @endforelse
-                        </div>
-                    </div>
-                    <div class="card-footer">
-                        <div class="stats-grid">
-                            <div class="stats-tile">
-                                <span>Open Alerts</span>
-                                <strong class="{{ $stockAlertChart['open_alerts'] > 0 ? 'text-danger' : 'text-success' }}">
-                                    {{ $stockAlertChart['open_alerts'] }}
-                                </strong>
-                            </div>
-                            <div class="stats-tile">
-                                <span>Healthy Items</span>
-                                <strong class="text-success">{{ $stockAlertChart['healthy_items'] }}</strong>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        @endif
     </div>
 
-    <div class="row mt-1">
+    <div class="row g-3">
         <div class="col-xl-7">
             <div class="card card-outline card-success utility-card h-100">
                 <div class="card-header">
@@ -626,34 +493,36 @@
                 </div>
                 <div class="card-body">
                     <div class="action-grid">
-                        <a href="{{ route('vehicles.create') }}" class="btn btn-outline-success">
-                            <i class="bi bi-bicycle me-1"></i>
-                            Add Vehicle
-                        </a>
-                        <a href="{{ route('purchases.create') }}" class="btn btn-outline-primary">
-                            <i class="bi bi-bag-check me-1"></i>
-                            Record Purchase
-                        </a>
-                        <a href="{{ route('sells.create') }}" class="btn btn-outline-success">
-                            <i class="bi bi-cash-stack me-1"></i>
-                            Record Sale
-                        </a>
-                        @can('manage stock')
-                            @if ($businessSetting->show_stock_management_module ?? true)
-                                <a href="{{ route('stock.index') }}" class="btn btn-outline-dark">
-                                    <i class="bi bi-box-seam me-1"></i>
-                                    Stock Management
-                                </a>
-                            @endif
+                        @can('create vehicles')
+                            <a href="{{ route('vehicles.create') }}" class="btn btn-outline-success">
+                                <i class="bi bi-bicycle me-1"></i>
+                                Add Vehicle
+                            </a>
                         @endcan
-                        <a href="{{ route('brands.index') }}" class="btn btn-outline-secondary">
-                            <i class="bi bi-bookmark-star me-1"></i>
-                            Manage Brands
-                        </a>
-                        <a href="{{ route('categories.index') }}" class="btn btn-outline-secondary">
-                            <i class="bi bi-diagram-3 me-1"></i>
-                            Manage Categories
-                        </a>
+                        @can('create purchases')
+                            <a href="{{ route('purchases.create') }}" class="btn btn-outline-primary">
+                                <i class="bi bi-bag-check me-1"></i>
+                                Record Purchase
+                            </a>
+                        @endcan
+                        @can('create sales')
+                            <a href="{{ route('sells.create') }}" class="btn btn-outline-success">
+                                <i class="bi bi-cash-stack me-1"></i>
+                                Record Sale
+                            </a>
+                        @endcan
+                        @can('view brands')
+                            <a href="{{ route('brands.index') }}" class="btn btn-outline-secondary">
+                                <i class="bi bi-bookmark-star me-1"></i>
+                                Manage Brands
+                            </a>
+                        @endcan
+                        @can('view purchase sale report')
+                            <a href="{{ route('reports.purchase-sale') }}" class="btn btn-outline-info">
+                                <i class="bi bi-bar-chart-line me-1"></i>
+                                Purchase &amp; Sale Report
+                            </a>
+                        @endcan
                     </div>
                 </div>
             </div>
@@ -702,10 +571,12 @@
                 </div>
                 <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <span class="dashboard-note">{{ $businessSetting->invoice_footer ?: 'Add invoice footer text from Business Information when needed.' }}</span>
-                    <a href="{{ route('business-settings.edit') }}" class="btn btn-primary btn-sm">
-                        <i class="bi bi-pencil-square me-1"></i>
-                        Update Business Information
-                    </a>
+                    @can('view business settings')
+                        <a href="{{ route('business-settings.edit') }}" class="btn btn-primary btn-sm">
+                            <i class="bi bi-pencil-square me-1"></i>
+                            Update Business Information
+                        </a>
+                    @endcan
                 </div>
             </div>
         </div>

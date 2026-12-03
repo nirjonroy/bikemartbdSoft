@@ -91,4 +91,31 @@ class UserManagementTest extends TestCase
             ->get(route('purchases.index'))
             ->assertOk();
     }
+
+    public function test_admin_can_assign_granular_direct_permissions_to_a_user()
+    {
+        $admin = $this->createUserWithRole();
+        $mainLocation = Location::query()->first();
+
+        $this->actingAs($admin)->post(route('users.store'), [
+            'name' => 'Limited Seller',
+            'email' => 'limited.seller@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'sales-operator',
+            'permissions' => ['view brands'],
+            'location_ids' => [$mainLocation->id],
+            'default_location_id' => $mainLocation->id,
+        ])->assertRedirect();
+
+        $limitedUser = User::where('email', 'limited.seller@example.com')->first();
+
+        $this->assertNotNull($limitedUser);
+        $this->assertTrue($limitedUser->can('view brands'));
+        $this->assertTrue($limitedUser->can('create sales'));
+        $this->assertFalse($limitedUser->can('delete sales'));
+
+        $this->actingAs($limitedUser)->get(route('brands.index'))->assertOk();
+        $this->actingAs($limitedUser)->get(route('sells.create'))->assertOk();
+    }
 }

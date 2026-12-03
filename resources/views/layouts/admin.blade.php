@@ -100,7 +100,7 @@
                                         name="location_id"
                                         class="form-select form-select-sm"
                                         onchange="this.form.submit()"
-                                        style="min-width: 220px;"
+                                        style="min-width: 160px; max-width: 240px;"
                                     >
                                         @if ($accessibleLocations->count() > 1)
                                             <option value="{{ \App\Support\LocationManager::ALL_LOCATIONS }}" @selected($allLocationsMode)>
@@ -138,11 +138,13 @@
                                         <small>{{ auth()->user()->email }}</small>
                                     </p>
                                 </li>
-                                <li class="user-footer">
-                                    <a href="{{ route('profile.edit') }}" class="btn btn-default btn-flat">Profile</a>
-                                    <form method="POST" action="{{ route('logout') }}" class="d-inline">
+                                <li class="user-footer d-flex justify-content-between gap-2">
+                                    @can('view profile')
+                                        <a href="{{ route('profile.edit') }}" class="btn btn-outline-secondary btn-sm">Profile</a>
+                                    @endcan
+                                    <form method="POST" action="{{ route('logout') }}" class="d-inline ms-auto">
                                         @csrf
-                                        <button type="submit" class="btn btn-default btn-flat float-end">Sign out</button>
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">Sign out</button>
                                     </form>
                                 </li>
                             </ul>
@@ -176,38 +178,30 @@
                             aria-label="Main navigation"
                             data-accordion="false"
                         >
-                            @can('manage brands')
+                            @canany(['view brands', 'create brands'])
                                 <li class="nav-item">
-                                    <a href="{{ route('brands.index') }}" class="nav-link {{ request()->routeIs('brands.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view brands') ? route('brands.index') : route('brands.create') }}" class="nav-link {{ request()->routeIs('brands.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-bookmark-star"></i>
                                         <p>Brands</p>
                                     </a>
                                 </li>
-                            @endcan
-                            @can('manage locations')
+                            @endcanany
+                            @canany(['view locations', 'create locations'])
                                 <li class="nav-item">
-                                    <a href="{{ route('locations.index') }}" class="nav-link {{ request()->routeIs('locations.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view locations') ? route('locations.index') : route('locations.create') }}" class="nav-link {{ request()->routeIs('locations.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-geo-alt"></i>
                                         <p>Locations</p>
                                     </a>
                                 </li>
-                            @endcan
-                            @can('manage categories')
+                            @endcanany
+                            @canany(['view vehicles', 'create vehicles'])
                                 <li class="nav-item">
-                                    <a href="{{ route('categories.index') }}" class="nav-link {{ request()->routeIs('categories.*') ? 'active' : '' }}">
-                                        <i class="nav-icon bi bi-diagram-3"></i>
-                                        <p>Categories</p>
-                                    </a>
-                                </li>
-                            @endcan
-                            @can('manage vehicles')
-                                <li class="nav-item">
-                                    <a href="{{ route('vehicles.index') }}" class="nav-link {{ request()->routeIs('vehicles.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view vehicles') ? route('vehicles.index') : route('vehicles.create') }}" class="nav-link {{ request()->routeIs('vehicles.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-bicycle"></i>
                                         <p>Vehicles</p>
                                     </a>
                                 </li>
-                            @endcan
+                            @endcanany
 
                             <li class="nav-header">OPERATIONS</li>
                             @can('view dashboard')
@@ -218,33 +212,23 @@
                                     </a>
                                 </li>
                             @endcan
-                            @can('manage stock')
-                                @if ($businessSetting->show_stock_management_module ?? true)
+                            @canany(['view purchases', 'create purchases'])
                                 <li class="nav-item">
-                                    <a href="{{ route('stock.index') }}" class="nav-link {{ request()->routeIs('stock.*') ? 'active' : '' }}">
-                                        <i class="nav-icon bi bi-box-seam"></i>
-                                        <p>Stock Management</p>
-                                    </a>
-                                </li>
-                                @endif
-                            @endcan
-                            @can('manage purchases')
-                                <li class="nav-item">
-                                    <a href="{{ route('purchases.index') }}" class="nav-link {{ request()->routeIs('purchases.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view purchases') ? route('purchases.index') : route('purchases.create') }}" class="nav-link {{ request()->routeIs('purchases.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-bag-check"></i>
                                         <p>Purchases</p>
                                     </a>
                                 </li>
-                            @endcan
-                            @can('manage sales')
+                            @endcanany
+                            @canany(['view sales', 'create sales'])
                                 <li class="nav-item">
-                                    <a href="{{ route('sells.index') }}" class="nav-link {{ request()->routeIs('sells.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view sales') ? route('sells.index') : route('sells.create') }}" class="nav-link {{ request()->routeIs('sells.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-cash-stack"></i>
                                         <p>Sales</p>
                                     </a>
                                 </li>
-                            @endcan
-                            @can('view reports')
+                            @endcanany
+                            @canany(\App\Support\PermissionCatalog::reportPermissionNames())
                                 <li class="nav-item {{ request()->routeIs('reports.*') ? 'menu-open' : '' }}">
                                     <a href="#" class="nav-link {{ request()->routeIs('reports.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-bar-chart-line"></i>
@@ -254,84 +238,90 @@
                                         </p>
                                     </a>
                                     <ul class="nav nav-treeview">
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.profit-loss') }}" class="nav-link {{ request()->routeIs('reports.profit-loss') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Profit / Loss Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.purchase-sale') }}" class="nav-link {{ request()->routeIs('reports.purchase-sale') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Purchase &amp; Sale</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.supplier-customer') }}" class="nav-link {{ request()->routeIs('reports.supplier-customer') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Supplier &amp; Customer Report</p>
-                                            </a>
-                                        </li>
-                                        @if ($businessSetting->show_stock_management_module ?? true)
+                                        @can('view purchase sale report')
                                             <li class="nav-item">
-                                                <a href="{{ route('reports.stock') }}" class="nav-link {{ request()->routeIs('reports.stock') ? 'active' : '' }}">
+                                                <a href="{{ route('reports.purchase-sale') }}" class="nav-link {{ request()->routeIs('reports.purchase-sale') ? 'active' : '' }}">
                                                     <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                    <p>Stock Report</p>
+                                                    <p>Purchase &amp; Sale</p>
                                                 </a>
                                             </li>
-                                        @endif
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.trending-products') }}" class="nav-link {{ request()->routeIs('reports.trending-products') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Trending Products</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.items') }}" class="nav-link {{ request()->routeIs('reports.items') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Items Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.product-purchase') }}" class="nav-link {{ request()->routeIs('reports.product-purchase') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Product Purchase Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.product-sell') }}" class="nav-link {{ request()->routeIs('reports.product-sell') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Product Sell Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.purchase-payment') }}" class="nav-link {{ request()->routeIs('reports.purchase-payment') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Purchase Payment Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.sell-payment') }}" class="nav-link {{ request()->routeIs('reports.sell-payment') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Sell Payment Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.expense') }}" class="nav-link {{ request()->routeIs('reports.expense') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Expense Report</p>
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('reports.activity-log') }}" class="nav-link {{ request()->routeIs('reports.activity-log') ? 'active' : '' }}">
-                                                <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                <p>Activity Log</p>
-                                            </a>
-                                        </li>
+                                        @endcan
+                                        @can('view supplier customer report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.supplier-customer') }}" class="nav-link {{ request()->routeIs('reports.supplier-customer') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Supplier &amp; Customer Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view trending products report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.trending-products') }}" class="nav-link {{ request()->routeIs('reports.trending-products') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Trending Products</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view items report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.items') }}" class="nav-link {{ request()->routeIs('reports.items') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Items Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view product purchase report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.product-purchase') }}" class="nav-link {{ request()->routeIs('reports.product-purchase') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Product Purchase Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view product sell report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.product-sell') }}" class="nav-link {{ request()->routeIs('reports.product-sell') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Product Sell Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view purchase payment report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.purchase-payment') }}" class="nav-link {{ request()->routeIs('reports.purchase-payment') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Purchase Payment Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view sell payment report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.sell-payment') }}" class="nav-link {{ request()->routeIs('reports.sell-payment') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Sell Payment Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view expense report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.expense') }}" class="nav-link {{ request()->routeIs('reports.expense') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Expense Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view activity log report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.activity-log') }}" class="nav-link {{ request()->routeIs('reports.activity-log') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Activity Log</p>
+                                                </a>
+                                            </li>
+                                        @endcan
                                     </ul>
                                 </li>
-                            @endcan
-                            @can('manage business settings')
+                            @endcanany
+                            @can('view business settings')
                                 <li class="nav-item">
                                     <a href="{{ route('business-settings.edit') }}" class="nav-link {{ request()->routeIs('business-settings.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-building-gear"></i>
@@ -339,36 +329,38 @@
                                     </a>
                                 </li>
                             @endcan
-                            @can('manage users')
+                            @canany(['view users', 'create users'])
                                 <li class="nav-item">
-                                    <a href="{{ route('users.index') }}" class="nav-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view users') ? route('users.index') : route('users.create') }}" class="nav-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-people"></i>
                                         <p>Users</p>
                                     </a>
                                 </li>
-                            @endcan
-                            @can('manage roles')
+                            @endcanany
+                            @canany(['view roles', 'create roles'])
                                 <li class="nav-item">
-                                    <a href="{{ route('roles.index') }}" class="nav-link {{ request()->routeIs('roles.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view roles') ? route('roles.index') : route('roles.create') }}" class="nav-link {{ request()->routeIs('roles.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-person-badge"></i>
                                         <p>Roles</p>
                                     </a>
                                 </li>
-                            @endcan
-                            @can('manage permissions')
+                            @endcanany
+                            @canany(['view permissions', 'create permissions'])
                                 <li class="nav-item">
-                                    <a href="{{ route('permissions.index') }}" class="nav-link {{ request()->routeIs('permissions.*') ? 'active' : '' }}">
+                                    <a href="{{ auth()->user()->can('view permissions') ? route('permissions.index') : route('permissions.create') }}" class="nav-link {{ request()->routeIs('permissions.*') ? 'active' : '' }}">
                                         <i class="nav-icon bi bi-shield-lock"></i>
                                         <p>Permissions</p>
                                     </a>
                                 </li>
+                            @endcanany
+                            @can('view profile')
+                                <li class="nav-item">
+                                    <a href="{{ route('profile.edit') }}" class="nav-link {{ request()->routeIs('profile.*') ? 'active' : '' }}">
+                                        <i class="nav-icon bi bi-person-circle"></i>
+                                        <p>Profile</p>
+                                    </a>
+                                </li>
                             @endcan
-                            <li class="nav-item">
-                                <a href="{{ route('profile.edit') }}" class="nav-link {{ request()->routeIs('profile.*') ? 'active' : '' }}">
-                                    <i class="nav-icon bi bi-person-circle"></i>
-                                    <p>Profile</p>
-                                </a>
-                            </li>
 
                         </ul>
                     </nav>

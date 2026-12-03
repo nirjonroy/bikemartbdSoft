@@ -3,11 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Brand;
-use App\Models\Category;
 use App\Models\Purchase;
 use App\Models\PurchaseDocument;
 use App\Models\Vehicle;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
@@ -15,7 +15,6 @@ class PurchaseController extends Controller
 {
     public function index(Request $request)
     {
-        $activeLocation = $this->getActiveLocation();
         $selectedLocationIds = $this->getSelectedLocationIds();
 
         if ($selectedLocationIds->isEmpty()) {
@@ -26,7 +25,6 @@ class PurchaseController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'vehicle_id' => ['nullable', 'integer', 'exists:vehicles,id'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
-            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
         ]);
@@ -34,13 +32,12 @@ class PurchaseController extends Controller
         $search = trim((string) ($filters['search'] ?? ''));
         $vehicleId = (int) ($filters['vehicle_id'] ?? 0);
         $brandId = (int) ($filters['brand_id'] ?? 0);
-        $categoryId = (int) ($filters['category_id'] ?? 0);
         $dateFrom = $filters['date_from'] ?? null;
         $dateTo = $filters['date_to'] ?? null;
 
         $purchases = Purchase::query()
             ->whereIn('location_id', $selectedLocationIds->all())
-            ->with(['vehicle.brand', 'vehicle.category', 'location'])
+            ->with(['vehicle.brand', 'location'])
             ->withCount(['pictureDocuments as pictures_count'])
             ->withSum('modifyingCosts as modifying_costs_sum', 'cost')
             ->when($search !== '', function ($query) use ($search) {
@@ -56,17 +53,16 @@ class PurchaseController extends Controller
                                 ->orWhere('code', 'like', "%{$search}%")
                                 ->orWhere('model', 'like', "%{$search}%")
                                 ->orWhere('registration_number', 'like', "%{$search}%")
-                                ->orWhereHas('brand', fn ($brandQuery) => $brandQuery->where('name', 'like', "%{$search}%"))
-                                ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery->where('name', 'like', "%{$search}%"));
+                                ->orWhereHas('brand', fn ($brandQuery) => $brandQuery->where('name', 'like', "%{$search}%"));
                         });
                 });
             })
             ->when($vehicleId > 0, fn ($query) => $query->where('vehicle_id', $vehicleId))
             ->when($brandId > 0, fn ($query) => $query->whereHas('vehicle', fn ($vehicleQuery) => $vehicleQuery->where('brand_id', $brandId)))
-            ->when($categoryId > 0, fn ($query) => $query->whereHas('vehicle', fn ($vehicleQuery) => $vehicleQuery->where('category_id', $categoryId)))
             ->when($dateFrom, fn ($query) => $query->whereDate('purchasing_date', '>=', $dateFrom))
             ->when($dateTo, fn ($query) => $query->whereDate('purchasing_date', '<=', $dateTo))
             ->latest('purchasing_date')
+            ->latest('id')
             ->paginate(12)
             ->withQueryString();
 
@@ -76,13 +72,11 @@ class PurchaseController extends Controller
             'search' => $search,
             'selectedVehicleId' => $vehicleId ?: null,
             'selectedBrandId' => $brandId ?: null,
-            'selectedCategoryId' => $categoryId ?: null,
             'dateFrom' => $dateFrom,
             'dateTo' => $dateTo,
-            'hasFilters' => $search !== '' || $vehicleId > 0 || $brandId > 0 || $categoryId > 0 || filled($dateFrom) || filled($dateTo),
-            'vehicles' => Vehicle::query()->with(['brand', 'category'])->orderBy('name')->get(),
+            'hasFilters' => $search !== '' || $vehicleId > 0 || $brandId > 0 || filled($dateFrom) || filled($dateTo),
+            'vehicles' => Vehicle::query()->with(['brand'])->orderBy('name')->get(),
             'brands' => Brand::query()->orderBy('name')->get(),
-            'categories' => Category::query()->orderBy('name')->get(),
         ]);
     }
 
@@ -108,32 +102,43 @@ class PurchaseController extends Controller
         [$purchaseData, $modifyingCosts] = $this->validatedPurchaseData($request);
         $purchaseData['location_id'] = $activeLocation->id;
 
-        $purchase = Purchase::create($purchaseData);
+        $purchase = DB::transaction(function () use ($request, $purchaseData, $modifyingCosts) {
+            $purchase = Purchase::create($purchaseData);
+            $this->syncDocuments($request, $purchase);
+            $this->syncModifyingCosts($purchase, $modifyingCosts);
 
-        $this->syncDocuments($request, $purchase);
-        $this->syncModifyingCosts($purchase, $modifyingCosts);
+            return $purchase;
+        });
 
-        return redirect()
-            ->route('purchases.show', $purchase)
-            ->with('status', 'Purchase created successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'view purchases', 'route' => 'purchases.show', 'params' => $purchase],
+            ['permission' => 'edit purchases', 'route' => 'purchases.edit', 'params' => $purchase],
+            ['permission' => 'create purchases', 'route' => 'purchases.create'],
+        ], 'Purchase created successfully.');
     }
 
     public function show(Purchase $purchase)
     {
         $this->abortIfRecordNotInActiveLocation($purchase->location_id);
 
-        $purchase->load(['vehicle.brand', 'vehicle.category', 'location', 'documents', 'modifyingCosts']);
+        $purchase->load(['vehicle.brand', 'location', 'documents', 'modifyingCosts']);
 
-        return view('purchases.show', $this->formViewData([
+        return view('purchases.show', [
+            'businessSetting' => $this->getBusinessSetting(),
+            'singleDocumentTypes' => PurchaseDocument::SINGLE_TYPES,
             'purchase' => $purchase,
-        ]));
+        ]);
     }
 
     public function edit(Purchase $purchase)
     {
+        if (! $this->getActiveLocation()) {
+            return $this->missingLocationResponse();
+        }
+
         $this->abortIfRecordNotInActiveLocation($purchase->location_id);
 
-        $purchase->load(['vehicle.brand', 'vehicle.category', 'location', 'documents', 'modifyingCosts']);
+        $purchase->load(['vehicle.brand', 'location', 'documents', 'modifyingCosts']);
 
         return view('purchases.edit', $this->formViewData([
             'purchase' => $purchase,
@@ -154,14 +159,16 @@ class PurchaseController extends Controller
         [$purchaseData, $modifyingCosts] = $this->validatedPurchaseData($request);
         $purchaseData['location_id'] = $activeLocation->id;
 
-        $purchase->update($purchaseData);
+        DB::transaction(function () use ($request, $purchase, $purchaseData, $modifyingCosts) {
+            $purchase->update($purchaseData);
+            $this->syncDocuments($request, $purchase);
+            $this->syncModifyingCosts($purchase, $modifyingCosts);
+        });
 
-        $this->syncDocuments($request, $purchase);
-        $this->syncModifyingCosts($purchase, $modifyingCosts);
-
-        return redirect()
-            ->route('purchases.show', $purchase)
-            ->with('status', 'Purchase updated successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'view purchases', 'route' => 'purchases.show', 'params' => $purchase],
+            ['permission' => 'edit purchases', 'route' => 'purchases.edit', 'params' => $purchase],
+        ], 'Purchase updated successfully.');
     }
 
     public function destroy(Purchase $purchase)
@@ -179,22 +186,16 @@ class PurchaseController extends Controller
 
     private function formViewData(array $overrides = []): array
     {
-        $activeLocation = $this->getActiveLocation();
-
         return array_merge([
             'businessSetting' => $this->getBusinessSetting(),
             'singleDocumentTypes' => PurchaseDocument::SINGLE_TYPES,
             'paymentStatusOptions' => Purchase::PAYMENT_STATUSES,
             'paymentMethodOptions' => Purchase::PAYMENT_METHODS,
             'brands' => Brand::query()->orderBy('name')->get(),
-            'categories' => Category::query()->orderBy('name')->get(),
-            'vehicles' => $activeLocation
-                ? Vehicle::query()
-                    ->with(['brand', 'category'])
-                    ->withStockForLocation($activeLocation->id)
-                    ->orderBy('name')
-                    ->get()
-                : collect(),
+            'vehicles' => Vehicle::query()
+                ->with(['brand'])
+                ->orderBy('name')
+                ->get(),
         ], $overrides);
     }
 
@@ -250,6 +251,8 @@ class PurchaseController extends Controller
                 array_keys(PurchaseDocument::SINGLE_TYPES)
             ))
             ->all();
+
+        $purchaseData['payment_status'] = $purchaseData['payment_status'] ?? 'unpaid';
 
         return [$purchaseData, $modifyingCosts];
     }

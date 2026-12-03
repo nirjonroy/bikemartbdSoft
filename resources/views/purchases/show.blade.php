@@ -15,7 +15,9 @@
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Vehicle Information</h3>
                     @if ($purchase->vehicle)
-                        <a href="{{ route('vehicles.show', $purchase->vehicle) }}" class="btn btn-sm btn-outline-primary">View Vehicle</a>
+                        @can('view vehicles')
+                            <a href="{{ route('vehicles.show', $purchase->vehicle) }}" class="btn btn-sm btn-outline-primary">View Vehicle</a>
+                        @endcan
                     @endif
                 </div>
                 <div class="card-body">
@@ -26,9 +28,6 @@
 
                             <dt class="col-sm-5">Brand</dt>
                             <dd class="col-sm-7">{{ $purchase->vehicle->brand?->name ?: 'N/A' }}</dd>
-
-                            <dt class="col-sm-5">Category</dt>
-                            <dd class="col-sm-7">{{ $purchase->vehicle->category?->name ?: 'N/A' }}</dd>
 
                             <dt class="col-sm-5">Registration</dt>
                             <dd class="col-sm-7">{{ $purchase->vehicle->registration_number ?: 'N/A' }}</dd>
@@ -124,7 +123,9 @@
             <div class="card card-outline card-warning">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Documents and Pictures</h3>
-                    <a href="{{ route('purchases.edit', $purchase) }}" class="btn btn-sm btn-primary">Edit Purchase</a>
+                    @can('edit purchases')
+                        <a href="{{ route('purchases.edit', $purchase) }}" class="btn btn-sm btn-primary">Edit Purchase</a>
+                    @endcan
                 </div>
                 <div class="card-body">
                     @if ($purchase->pictureDocuments->isNotEmpty())

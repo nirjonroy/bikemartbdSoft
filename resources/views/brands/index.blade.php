@@ -11,9 +11,11 @@
     <div class="card card-outline card-primary">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">Vehicle Brands</h3>
-            <a href="{{ route('brands.create') }}" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i>New Brand
-            </a>
+            @can('create brands')
+                <a href="{{ route('brands.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-1"></i>New Brand
+                </a>
+            @endcan
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -33,13 +35,17 @@
                                 <td>{{ $brand->vehicles_count }}</td>
                                 <td>{{ $brand->notes ?: 'No notes added.' }}</td>
                                 <td class="text-end">
-                                    <div class="btn-group">
-                                        <a href="{{ route('brands.edit', $brand) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                                        <form method="POST" action="{{ route('brands.destroy', $brand) }}" onsubmit="return confirm('Delete this brand?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                        </form>
+                                    <div class="d-inline-flex gap-1">
+                                        @can('edit brands')
+                                            <a href="{{ route('brands.edit', $brand) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                        @endcan
+                                        @can('delete brands')
+                                            <form method="POST" action="{{ route('brands.destroy', $brand) }}" class="d-inline" onsubmit="return confirm('Delete this brand?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            </form>
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>
@@ -47,7 +53,9 @@
                             <tr>
                                 <td colspan="4" class="text-center py-5">
                                     <div class="text-muted mb-3">No brands found.</div>
-                                    <a href="{{ route('brands.create') }}" class="btn btn-primary">Create the first brand</a>
+                                    @can('create brands')
+                                        <a href="{{ route('brands.create') }}" class="btn btn-primary">Create the first brand</a>
+                                    @endcan
                                 </td>
                             </tr>
                         @endforelse

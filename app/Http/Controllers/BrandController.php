@@ -32,9 +32,11 @@ class BrandController extends Controller
     {
         $brand = Brand::create($this->validatedData($request));
 
-        return redirect()
-            ->route('brands.edit', $brand)
-            ->with('status', 'Brand created successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit brands', 'route' => 'brands.edit', 'params' => $brand],
+            ['permission' => 'view brands', 'route' => 'brands.index'],
+            ['permission' => 'create brands', 'route' => 'brands.create'],
+        ], 'Brand created successfully.');
     }
 
     public function edit(Brand $brand)
@@ -49,9 +51,10 @@ class BrandController extends Controller
     {
         $brand->update($this->validatedData($request, $brand));
 
-        return redirect()
-            ->route('brands.edit', $brand)
-            ->with('status', 'Brand updated successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit brands', 'route' => 'brands.edit', 'params' => $brand],
+            ['permission' => 'view brands', 'route' => 'brands.index'],
+        ], 'Brand updated successfully.');
     }
 
     public function destroy(Brand $brand)

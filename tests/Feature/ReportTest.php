@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\Brand;
-use App\Models\Category;
 use App\Models\Location;
 use App\Models\Purchase;
 use App\Models\Sell;
@@ -22,10 +21,8 @@ class ReportTest extends TestCase
         $user = $this->createUserWithRole('manager');
 
         $routes = [
-            'reports.profit-loss' => 'Profit / Loss Report',
             'reports.purchase-sale' => 'Purchase & Sale Report',
             'reports.supplier-customer' => 'Supplier & Customer Report',
-            'reports.stock' => 'Stock Report',
             'reports.trending-products' => 'Trending Products',
             'reports.items' => 'Items Report',
             'reports.product-purchase' => 'Product Purchase Report',
@@ -48,7 +45,7 @@ class ReportTest extends TestCase
     {
         $user = $this->createUserWithRole('purchase-operator');
 
-        $response = $this->actingAs($user)->get(route('reports.profit-loss'));
+        $response = $this->actingAs($user)->get(route('reports.purchase-sale'));
 
         $response->assertForbidden();
     }
@@ -111,7 +108,7 @@ class ReportTest extends TestCase
         $response->assertDontSee('Other Branch Customer');
     }
 
-    public function test_all_branches_mode_combines_accessible_location_report_data()
+    public function test_all_branches_mode_combines_accessible_location_report_data_including_items()
     {
         $user = $this->createUserWithRole('manager');
         $vehicle = $this->createVehicle();
@@ -154,16 +151,19 @@ class ReportTest extends TestCase
         $response->assertSee('All Branches');
         $response->assertSee('Main Scope Owner');
         $response->assertSee('Second Scope Owner');
+
+        $itemsResponse = $this->actingAs($user)->get(route('reports.items'));
+        $itemsResponse->assertOk();
+        $itemsResponse->assertSee('Items Report');
+        $itemsResponse->assertSee($vehicle->name);
     }
 
     private function createVehicle(array $overrides = []): Vehicle
     {
         $brand = Brand::create(['name' => uniqid('Brand ', true)]);
-        $category = Category::create(['name' => uniqid('Category ', true)]);
 
         return Vehicle::create(array_merge([
             'brand_id' => $brand->id,
-            'category_id' => $category->id,
             'name' => 'Report Test Bike',
             'code' => uniqid('REP-', true),
             'model' => 'ABS',

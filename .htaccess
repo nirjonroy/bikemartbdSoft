@@ -12,6 +12,7 @@
 
     RewriteRule ^(app|bootstrap|config|database|resources|routes|tests|vendor)(/|$) - [F,L,NC]
     RewriteRule ^(\.env|artisan|composer\.(json|lock)|package(-lock)?\.json|vite\.config\.js|phpunit\.xml)$ - [F,L,NC]
+    RewriteRule (^|/)\. - [F,L]
 
     RewriteRule ^(build|storage|adminlte)/(.*)$ public/$1/$2 [L,NC]
 

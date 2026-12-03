@@ -11,9 +11,11 @@
     <div class="card card-outline card-primary">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">Business Locations</h3>
-            <a href="{{ route('locations.create') }}" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i>New Location
-            </a>
+            @can('create locations')
+                <a href="{{ route('locations.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-1"></i>New Location
+                </a>
+            @endcan
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -45,13 +47,17 @@
                                 <td>{{ $location->purchases_count }}</td>
                                 <td>{{ $location->sells_count }}</td>
                                 <td class="text-end">
-                                    <div class="btn-group">
-                                        <a href="{{ route('locations.edit', $location) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                                        <form method="POST" action="{{ route('locations.destroy', $location) }}" onsubmit="return confirm('Delete this location?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                        </form>
+                                    <div class="d-inline-flex gap-1">
+                                        @can('edit locations')
+                                            <a href="{{ route('locations.edit', $location) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                        @endcan
+                                        @can('delete locations')
+                                            <form method="POST" action="{{ route('locations.destroy', $location) }}" class="d-inline" onsubmit="return confirm('Delete this location?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            </form>
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>
@@ -59,7 +65,9 @@
                             <tr>
                                 <td colspan="6" class="text-center py-5">
                                     <div class="text-muted mb-3">No locations found.</div>
-                                    <a href="{{ route('locations.create') }}" class="btn btn-primary">Create the first location</a>
+                                    @can('create locations')
+                                        <a href="{{ route('locations.create') }}" class="btn btn-primary">Create the first location</a>
+                                    @endcan
                                 </td>
                             </tr>
                         @endforelse

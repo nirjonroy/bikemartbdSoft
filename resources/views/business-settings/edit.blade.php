@@ -156,24 +156,7 @@
                                 <div class="border rounded p-3 bg-light">
                                     <h5 class="mb-3">Display Options</h5>
                                     <div class="row g-3">
-                                        <div class="col-md-4">
-                                            <div class="form-check form-switch">
-                                                <input
-                                                    class="form-check-input"
-                                                    type="checkbox"
-                                                    role="switch"
-                                                    id="show_stock_information"
-                                                    name="show_stock_information"
-                                                    value="1"
-                                                    @checked(old('show_stock_information', $businessSetting->show_stock_information))
-                                                >
-                                                <label class="form-check-label" for="show_stock_information">
-                                                    Show stock information
-                                                </label>
-                                            </div>
-                                            <div class="form-text">Controls stock badges, purchased/sold/available figures, and stock details on forms.</div>
-                                        </div>
-                                        <div class="col-md-4">
+                                        <div class="col-md-12">
                                             <div class="form-check form-switch">
                                                 <input
                                                     class="form-check-input"
@@ -189,23 +172,6 @@
                                                 </label>
                                             </div>
                                             <div class="form-text">Hides quantity inputs and quantity columns while keeping the saved quantity intact behind the scenes.</div>
-                                        </div>
-                                        <div class="col-md-4">
-                                            <div class="form-check form-switch">
-                                                <input
-                                                    class="form-check-input"
-                                                    type="checkbox"
-                                                    role="switch"
-                                                    id="show_stock_management_module"
-                                                    name="show_stock_management_module"
-                                                    value="1"
-                                                    @checked(old('show_stock_management_module', $businessSetting->show_stock_management_module))
-                                                >
-                                                <label class="form-check-label" for="show_stock_management_module">
-                                                    Show stock module
-                                                </label>
-                                            </div>
-                                            <div class="form-text">Controls Stock Management access, the sidebar menu item, and the stock report link.</div>
                                         </div>
                                     </div>
                                 </div>
@@ -231,6 +197,7 @@
                                         value="1"
                                         id="remove_logo"
                                         name="remove_logo"
+                                        @checked(old('remove_logo'))
                                     >
                                     <label class="form-check-label" for="remove_logo">
                                         Remove current logo
@@ -241,11 +208,13 @@
                     </div>
 
                     <div class="card-footer d-flex justify-content-between align-items-center">
-                        <span class="text-muted small">Changes apply immediately to branding, stock visibility, and quantity visibility.</span>
-                        <button type="submit" class="btn btn-success">
-                            <i class="bi bi-floppy me-1"></i>
-                            Save Business Information
-                        </button>
+                        <span class="text-muted small">Changes apply immediately to branding and quantity visibility.</span>
+                        @can('edit business settings')
+                            <button type="submit" class="btn btn-success">
+                                <i class="bi bi-floppy me-1"></i>
+                                Save Business Information
+                            </button>
+                        @endcan
                     </div>
                 </form>
             </div>

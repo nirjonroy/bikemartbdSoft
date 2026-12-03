@@ -88,7 +88,7 @@ class LocationManager
         }
 
         return Session::get('active_location_id') === self::ALL_LOCATIONS
-            && $this->accessibleLocations($user)->isNotEmpty();
+            && $this->accessibleLocations($user)->count() > 1;
     }
 
     public function selectedLocationIds(?User $user = null): Collection

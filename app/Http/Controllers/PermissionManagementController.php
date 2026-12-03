@@ -31,9 +31,11 @@ class PermissionManagementController extends Controller
     {
         $permission = Permission::create($this->validatedData($request));
 
-        return redirect()
-            ->route('permissions.edit', $permission)
-            ->with('status', 'Permission created successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit permissions', 'route' => 'permissions.edit', 'params' => $permission],
+            ['permission' => 'view permissions', 'route' => 'permissions.index'],
+            ['permission' => 'create permissions', 'route' => 'permissions.create'],
+        ], 'Permission created successfully.');
     }
 
     public function edit(Permission $permission)
@@ -48,13 +50,20 @@ class PermissionManagementController extends Controller
     {
         $permission->update($this->validatedData($request, $permission));
 
-        return redirect()
-            ->route('permissions.edit', $permission)
-            ->with('status', 'Permission updated successfully.');
+        return $this->redirectAfterSave([
+            ['permission' => 'edit permissions', 'route' => 'permissions.edit', 'params' => $permission],
+            ['permission' => 'view permissions', 'route' => 'permissions.index'],
+        ], 'Permission updated successfully.');
     }
 
     public function destroy(Permission $permission)
     {
+        if ($permission->roles()->exists()) {
+            return redirect()
+                ->route('permissions.index')
+                ->withErrors(['permission' => 'This permission is still assigned to one or more roles and cannot be deleted.']);
+        }
+
         $permission->delete();
 
         return redirect()
@@ -65,7 +74,12 @@ class PermissionManagementController extends Controller
     private function validatedData(Request $request, ?Permission $permission = null): array
     {
         return $request->validate([
-            'name' => ['required', 'string', 'max:255', Rule::unique('permissions', 'name')->ignore($permission)],
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('permissions', 'name')->where('guard_name', 'web')->ignore($permission),
+            ],
             'guard_name' => ['required', 'string', 'in:web'],
         ]);
     }

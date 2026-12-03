@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Brand;
 use App\Models\BusinessSetting;
-use App\Models\Category;
 use App\Models\Location;
 use App\Models\Purchase;
 use App\Models\PurchaseDocument;
@@ -154,47 +153,20 @@ class PurchaseTest extends TestCase
         $this->assertDatabaseMissing('purchases', ['id' => $purchase->id]);
     }
 
-    public function test_purchase_records_increase_stock_for_the_same_vehicle()
-    {
-        $user = $this->createUserWithRole();
-        $vehicle = $this->createVehicle();
-
-        Purchase::create([
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Existing Owner',
-            'quantity' => 3,
-            'buying_price_from_owner' => '100000',
-            'purchasing_date' => '2026-03-15',
-        ]);
-
-        $response = $this->actingAs($user)->post(route('purchases.store'), [
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Second Owner',
-            'quantity' => 2,
-            'buying_price_from_owner' => '120000',
-            'purchasing_date' => '2026-03-17',
-        ]);
-
-        $response->assertRedirect();
-        $this->assertDatabaseCount('purchases', 2);
-        $this->assertSame(5, $vehicle->fresh()->purchased_quantity);
-        $this->assertSame(5, $vehicle->fresh()->available_stock_quantity);
-    }
-
     public function test_purchase_form_lists_all_vehicle_products()
     {
         $user = $this->createUserWithRole();
-        $inStockVehicle = $this->createVehicle([
-            'name' => 'In Stock Bike',
-            'code' => 'IN-STOCK',
+        $firstVehicle = $this->createVehicle([
+            'name' => 'First Bike',
+            'code' => 'FIRST-01',
         ]);
-        $availableVehicle = $this->createVehicle([
-            'name' => 'Available Bike',
-            'code' => 'AVAILABLE',
+        $secondVehicle = $this->createVehicle([
+            'name' => 'Second Bike',
+            'code' => 'SECOND-01',
         ]);
 
         Purchase::create([
-            'vehicle_id' => $inStockVehicle->id,
+            'vehicle_id' => $firstVehicle->id,
             'name' => 'Owner One',
             'quantity' => 2,
             'buying_price_from_owner' => '100000',
@@ -204,8 +176,8 @@ class PurchaseTest extends TestCase
         $response = $this->actingAs($user)->get(route('purchases.create'));
 
         $response->assertOk();
-        $response->assertSee('Available Bike');
-        $response->assertSee('In Stock Bike');
+        $response->assertSee('Second Bike');
+        $response->assertSee('First Bike');
     }
 
     public function test_purchase_form_shows_vehicle_search_and_quick_add_controls()
@@ -219,7 +191,7 @@ class PurchaseTest extends TestCase
         $response = $this->actingAs($user)->get(route('purchases.create'));
 
         $response->assertOk();
-        $response->assertSee('Search by vehicle, code, registration, engine, brand or category');
+        $response->assertSee('Search by vehicle, code, registration, engine, or brand');
         $response->assertSee('Add Vehicle');
         $response->assertSee('quickVehicleModal', false);
     }
@@ -263,7 +235,6 @@ class PurchaseTest extends TestCase
         $response = $this->actingAs($user)->get(route('purchases.index', [
             'search' => 'Matched Owner',
             'brand_id' => $matchingVehicle->brand_id,
-            'category_id' => $matchingVehicle->category_id,
             'date_from' => '2026-03-15',
         ]));
 
@@ -345,11 +316,9 @@ class PurchaseTest extends TestCase
     private function createVehicle(array $overrides = []): Vehicle
     {
         $brand = Brand::create(['name' => uniqid('Brand ', true)]);
-        $category = Category::create(['name' => uniqid('Category ', true)]);
 
         return Vehicle::create(array_merge([
             'brand_id' => $brand->id,
-            'category_id' => $category->id,
             'name' => 'Yamaha FZ-S',
             'code' => uniqid('BM-', true),
             'model' => 'FI',

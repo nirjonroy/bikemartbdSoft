@@ -11,9 +11,11 @@
     <div class="card card-outline card-primary">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">System Permissions</h3>
-            <a href="{{ route('permissions.create') }}" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i>New Permission
-            </a>
+            @can('create permissions')
+                <a href="{{ route('permissions.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-1"></i>New Permission
+                </a>
+            @endcan
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -33,13 +35,17 @@
                                 <td>{{ $permission->guard_name }}</td>
                                 <td>{{ $permission->roles_count }}</td>
                                 <td class="text-end">
-                                    <div class="btn-group">
-                                        <a href="{{ route('permissions.edit', $permission) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                                        <form method="POST" action="{{ route('permissions.destroy', $permission) }}" onsubmit="return confirm('Delete this permission?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                        </form>
+                                    <div class="d-inline-flex gap-1">
+                                        @can('edit permissions')
+                                            <a href="{{ route('permissions.edit', $permission) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                        @endcan
+                                        @can('delete permissions')
+                                            <form method="POST" action="{{ route('permissions.destroy', $permission) }}" class="d-inline" onsubmit="return confirm('Delete this permission?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            </form>
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>
@@ -47,7 +53,9 @@
                             <tr>
                                 <td colspan="4" class="text-center py-5">
                                     <div class="text-muted mb-3">No permissions found.</div>
-                                    <a href="{{ route('permissions.create') }}" class="btn btn-primary">Create the first permission</a>
+                                    @can('create permissions')
+                                        <a href="{{ route('permissions.create') }}" class="btn btn-primary">Create the first permission</a>
+                                    @endcan
                                 </td>
                             </tr>
                         @endforelse

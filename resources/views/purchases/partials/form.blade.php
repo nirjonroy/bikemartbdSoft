@@ -8,18 +8,23 @@
         : [];
 
     $costRows = old('modifying_costs', $existingCosts);
-    $selectedVehicleId = old('vehicle_id', request('vehicle_id', $purchase->vehicle_id));
+    $selectedVehicleId = $purchase->exists
+        ? old('vehicle_id', $purchase->vehicle_id)
+        : old('vehicle_id', request('vehicle_id'));
     $selectedVehicle = $vehicles->firstWhere('id', (int) $selectedVehicleId);
     $selectedPaymentStatus = old('payment_status', $purchase->payment_status ?: 'unpaid');
     $selectedPaymentMethod = old('payment_method', $purchase->payment_method);
-    $canQuickAddVehicle = auth()->user()?->can('manage vehicles') ?? false;
-    $canCreateVehicleFromModal = $canQuickAddVehicle && $brands->isNotEmpty() && $categories->isNotEmpty();
-    $showStockInformation = $businessSetting->show_stock_information ?? true;
+    $oldRemovePictureIds = collect(old('remove_picture_ids', []))->map(fn ($id) => (int) $id)->all();
+    $oldRemoveDocuments = collect(old('remove_documents', []))->all();
+    $canQuickAddVehicle = auth()->user()?->can('create vehicles') ?? false;
+    $canCreateVehicleFromModal = $canQuickAddVehicle && $brands->isNotEmpty();
     $showQuantityFields = $businessSetting->show_quantity_fields ?? true;
+    $hasPictureErrors = $errors->has('pictures') || $errors->has('pictures.*');
+    $firstPictureError = $errors->first('pictures') ?: $errors->first('pictures.*');
     $vehicleOptionsData = $vehicles
         ->map(fn ($vehicleOption) => [
             'id' => (int) $vehicleOption->id,
-            'label' => $vehicleOption->display_name . ' | ' . $vehicleOption->brand->name . ' / ' . $vehicleOption->category->name,
+            'label' => $vehicleOption->display_name . ' | ' . $vehicleOption->brand->name,
             'search' => strtolower(implode(' ', array_filter([
                 $vehicleOption->name,
                 $vehicleOption->code,
@@ -29,17 +34,10 @@
                 $vehicleOption->chassis_number,
                 $vehicleOption->color,
                 $vehicleOption->brand->name,
-                $vehicleOption->category->name,
             ]))),
             'brand_name' => $vehicleOption->brand->name,
-            'category_name' => $vehicleOption->category->name,
             'registration_number' => $vehicleOption->registration_number ?: 'Not added',
             'engine_number' => $vehicleOption->engine_number ?: 'Not added',
-            'purchased_quantity' => (int) $vehicleOption->purchased_quantity,
-            'sold_quantity' => (int) $vehicleOption->sold_quantity,
-            'available_stock_quantity' => (int) $vehicleOption->available_stock_quantity,
-            'stock_status' => $vehicleOption->stock_status,
-            'stock_badge_class' => $vehicleOption->stock_badge_class,
         ])
         ->values()
         ->all();
@@ -60,14 +58,14 @@
                 @if ($canCreateVehicleFromModal)
                     Use the <strong>Add Vehicle</strong> button below to create one without leaving this page.
                 @elseif ($canQuickAddVehicle)
-                    Create at least one brand and category first, then you can add a vehicle from this page.
+                    Create at least one brand first, then you can add a vehicle from this page.
                 @else
                     Ask an administrator to create a vehicle before recording a purchase.
                 @endif
             </div>
         @else
             <div class="alert alert-info">
-                {{ $showStockInformation ? ($showQuantityFields ? 'Each purchase increases stock by the quantity you enter for the selected vehicle.' : 'Each purchase updates inventory automatically for the selected vehicle.') : ($showQuantityFields ? 'Enter the purchase quantity for the selected vehicle.' : 'Record the purchase for the selected vehicle.') }}
+                {{ $showQuantityFields ? 'Enter the purchase quantity and details for the selected vehicle.' : 'Record the purchase details for the selected vehicle.' }}
             </div>
         @endif
 
@@ -92,7 +90,7 @@
                     type="search"
                     id="vehicle_search"
                     class="form-control mb-2"
-                    placeholder="Search by vehicle, code, registration, engine, brand or category"
+                    placeholder="Search by vehicle, code, registration, engine, or brand"
                     autocomplete="off"
                 >
 
@@ -100,7 +98,7 @@
                     <option value="">Select a vehicle</option>
                     @foreach ($vehicles as $vehicleOption)
                         <option value="{{ $vehicleOption->id }}" @selected((string) $selectedVehicleId === (string) $vehicleOption->id)>
-                            {{ $vehicleOption->display_name }} | {{ $vehicleOption->brand->name }} / {{ $vehicleOption->category->name }}
+                            {{ $vehicleOption->display_name }} | {{ $vehicleOption->brand->name }}
                         </option>
                     @endforeach
                 </select>
@@ -109,7 +107,7 @@
                 @enderror
 
                 @if ($canQuickAddVehicle && ! $canCreateVehicleFromModal)
-                    <div class="form-text text-danger">Add at least one brand and category to use quick vehicle creation.</div>
+                    <div class="form-text text-danger">Add at least one brand to use quick vehicle creation.</div>
                 @endif
             </div>
 
@@ -117,21 +115,11 @@
                 <label class="form-label">Selected Vehicle Details</label>
                 <div class="border rounded p-3 h-100 bg-light" id="selected-vehicle-details">
                     @if ($selectedVehicle)
-                        <div class="fw-semibold">{{ $selectedVehicle->brand->name }} / {{ $selectedVehicle->category->name }}</div>
+                        <div class="fw-semibold">{{ $selectedVehicle->brand->name }}</div>
                         <div class="small text-muted">
                             Registration: {{ $selectedVehicle->registration_number ?: 'Not added' }} |
                             Engine: {{ $selectedVehicle->engine_number ?: 'Not added' }}
                         </div>
-                        @if ($showStockInformation)
-                            <div class="small text-muted mt-2">
-                                Purchased: {{ $selectedVehicle->purchased_quantity }} |
-                                Sold: {{ $selectedVehicle->sold_quantity }} |
-                                Available: {{ $selectedVehicle->available_stock_quantity }}
-                            </div>
-                            <div class="small mt-2">
-                                <span class="badge {{ $selectedVehicle->stock_badge_class }}">{{ $selectedVehicle->stock_status }}</span>
-                            </div>
-                        @endif
                     @else
                         <div class="text-muted">Select a vehicle to connect this purchase record.</div>
                     @endif
@@ -141,16 +129,25 @@
             <div class="col-md-6">
                 <label for="name" class="form-label">Name</label>
                 <input type="text" id="name" name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name', $purchase->name) }}" required>
+                @error('name')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-md-6">
                 <label for="father_name" class="form-label">Father's Name</label>
                 <input type="text" id="father_name" name="father_name" class="form-control @error('father_name') is-invalid @enderror" value="{{ old('father_name', $purchase->father_name) }}">
+                @error('father_name')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-md-4">
                 <label for="mobile_number" class="form-label">Mobile Number</label>
                 <input type="text" id="mobile_number" name="mobile_number" class="form-control @error('mobile_number') is-invalid @enderror" value="{{ old('mobile_number', $purchase->mobile_number) }}">
+                @error('mobile_number')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             @if ($showQuantityFields)
@@ -166,6 +163,9 @@
                         value="{{ old('quantity', $purchase->quantity ?? 1) }}"
                         required
                     >
+                    @error('quantity')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
                 </div>
             @else
                 <input type="hidden" id="quantity" name="quantity" value="{{ old('quantity', $purchase->quantity ?? 1) }}">
@@ -181,6 +181,9 @@
                     value="{{ old('purchasing_date', $purchase->purchasing_date?->format('Y-m-d')) }}"
                     required
                 >
+                @error('purchasing_date')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-md-3">
@@ -195,6 +198,9 @@
                     value="{{ old('buying_price_from_owner', $purchase->buying_price_from_owner) }}"
                     required
                 >
+                @error('buying_price_from_owner')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-md-4">
@@ -204,6 +210,9 @@
                         <option value="{{ $value }}" @selected((string) $selectedPaymentStatus === (string) $value)>{{ $label }}</option>
                     @endforeach
                 </select>
+                @error('payment_status')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-md-4">
@@ -214,21 +223,33 @@
                         <option value="{{ $value }}" @selected((string) $selectedPaymentMethod === (string) $value)>{{ $label }}</option>
                     @endforeach
                 </select>
+                @error('payment_method')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-12">
                 <label for="address" class="form-label">Address</label>
                 <textarea id="address" name="address" rows="3" class="form-control @error('address') is-invalid @enderror">{{ old('address', $purchase->address) }}</textarea>
+                @error('address')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-12">
                 <label for="payment_information" class="form-label">Payment Information</label>
                 <textarea id="payment_information" name="payment_information" rows="3" class="form-control @error('payment_information') is-invalid @enderror" placeholder="Transaction id, account number, cheque details or other payment notes">{{ old('payment_information', $purchase->payment_information) }}</textarea>
+                @error('payment_information')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
 
             <div class="col-12">
                 <label for="extra_additional_note" class="form-label">Extra Additional Note</label>
                 <textarea id="extra_additional_note" name="extra_additional_note" rows="4" class="form-control @error('extra_additional_note') is-invalid @enderror">{{ old('extra_additional_note', $purchase->extra_additional_note) }}</textarea>
+                @error('extra_additional_note')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
             </div>
         </div>
     </div>
@@ -240,7 +261,10 @@
     <div class="card-body">
         <div class="mb-4">
             <label for="pictures" class="form-label">Picture (Multi Pictures)</label>
-            <input type="file" id="pictures" name="pictures[]" class="form-control @error('pictures.*') is-invalid @enderror" accept="image/*" multiple>
+            <input type="file" id="pictures" name="pictures[]" class="form-control {{ $hasPictureErrors ? 'is-invalid' : '' }}" accept="image/*" multiple>
+            @if ($firstPictureError)
+                <div class="invalid-feedback">{{ $firstPictureError }}</div>
+            @endif
             <div class="form-text">Upload one or more vehicle photos.</div>
         </div>
 
@@ -252,7 +276,7 @@
                             <img src="{{ $picture->url }}" alt="Purchase picture" class="card-img-top" style="height: 180px; object-fit: cover;">
                             <div class="card-body py-2">
                                 <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="remove_picture_ids[]" value="{{ $picture->id }}" id="remove_picture_{{ $picture->id }}">
+                                    <input class="form-check-input" type="checkbox" name="remove_picture_ids[]" value="{{ $picture->id }}" id="remove_picture_{{ $picture->id }}" @checked(in_array((int) $picture->id, $oldRemovePictureIds, true))>
                                     <label class="form-check-label small" for="remove_picture_{{ $picture->id }}">
                                         Remove picture
                                     </label>
@@ -273,6 +297,9 @@
                 <div class="col-md-6">
                     <label for="{{ $field }}" class="form-label">{{ $label }}</label>
                     <input type="file" id="{{ $field }}" name="{{ $field }}" class="form-control @error($field) is-invalid @enderror" accept=".jpg,.jpeg,.png,.webp,.pdf">
+                    @error($field)
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
 
                     @if ($document)
                         <div class="mt-2 d-flex justify-content-between align-items-center">
@@ -280,7 +307,7 @@
                                 Current file: {{ $document->original_name ?: basename($document->file_path) }}
                             </a>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="remove_documents[]" value="{{ $field }}" id="remove_{{ $field }}">
+                                <input class="form-check-input" type="checkbox" name="remove_documents[]" value="{{ $field }}" id="remove_{{ $field }}" @checked(in_array($field, $oldRemoveDocuments, true))>
                                 <label class="form-check-label small" for="remove_{{ $field }}">Remove</label>
                             </div>
                         </div>
@@ -304,11 +331,17 @@
                 <div class="row g-3 align-items-end cost-row mb-2">
                     <div class="col-md-7">
                         <label class="form-label">Reason</label>
-                        <input type="text" name="modifying_costs[{{ $index }}][reason]" class="form-control" value="{{ $costRow['reason'] ?? '' }}">
+                        <input type="text" name="modifying_costs[{{ $index }}][reason]" class="form-control @error("modifying_costs.{$index}.reason") is-invalid @enderror" value="{{ $costRow['reason'] ?? '' }}">
+                        @error("modifying_costs.{$index}.reason")
+                            <div class="invalid-feedback">{{ $message }}</div>
+                        @enderror
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">Cost</label>
-                        <input type="number" min="0" step="0.01" name="modifying_costs[{{ $index }}][cost]" class="form-control" value="{{ $costRow['cost'] ?? '' }}">
+                        <input type="number" min="0" step="0.01" name="modifying_costs[{{ $index }}][cost]" class="form-control @error("modifying_costs.{$index}.cost") is-invalid @enderror" value="{{ $costRow['cost'] ?? '' }}">
+                        @error("modifying_costs.{$index}.cost")
+                            <div class="invalid-feedback">{{ $message }}</div>
+                        @enderror
                     </div>
                     <div class="col-md-1">
                         <button type="button" class="btn btn-outline-danger remove-cost-row w-100">
@@ -340,7 +373,7 @@
 
                     @if (! $canCreateVehicleFromModal)
                         <div class="alert alert-warning mb-0">
-                            You need at least one brand and one category before adding a vehicle from this page.
+                            You need at least one brand before adding a vehicle from this page.
                         </div>
                     @else
                         <div class="row g-3">
@@ -356,24 +389,13 @@
                             </div>
 
                             <div class="col-md-6">
-                                <label for="quick_vehicle_category_id" class="form-label">Category</label>
-                                <select id="quick_vehicle_category_id" class="form-select">
-                                    <option value="">Select category</option>
-                                    @foreach ($categories as $category)
-                                        <option value="{{ $category->id }}">{{ $category->name }}</option>
-                                    @endforeach
-                                </select>
-                                <div class="invalid-feedback" data-error-for="category_id"></div>
-                            </div>
-
-                            <div class="col-md-6">
                                 <label for="quick_vehicle_name" class="form-label">Vehicle / Product Name</label>
                                 <input type="text" id="quick_vehicle_name" class="form-control">
                                 <div class="invalid-feedback" data-error-for="name"></div>
                             </div>
 
                             <div class="col-md-6">
-                                <label for="quick_vehicle_code" class="form-label">Code</label>
+                                <label for="quick_vehicle_code" class="form-label">Vehicle Code</label>
                                 <input type="text" id="quick_vehicle_code" class="form-control">
                                 <div class="invalid-feedback" data-error-for="code"></div>
                             </div>
@@ -505,7 +527,6 @@
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
             const allVehicles = @json($vehicleOptionsData);
             const vehicleMap = new Map(allVehicles.map((vehicle) => [String(vehicle.id), vehicle]));
-            const showStockInformation = @json($showStockInformation);
             const quickVehicleModal = quickVehicleModalElement && window.bootstrap
                 ? new window.bootstrap.Modal(quickVehicleModalElement)
                 : null;
@@ -525,9 +546,8 @@
             const buildSearchText = (vehicle) => [
                 vehicle.label,
                 vehicle.brand_name,
-                vehicle.category_name,
-                vehicle.registration_number,
-                vehicle.engine_number,
+                vehicle.registration_number !== 'Not added' ? vehicle.registration_number : '',
+                vehicle.engine_number !== 'Not added' ? vehicle.engine_number : '',
             ].filter(Boolean).join(' ').toLowerCase();
 
             const vehicleDetailsMarkup = (vehicle) => {
@@ -536,21 +556,11 @@
                 }
 
                 return `
-                    <div class="fw-semibold">${escapeHtml(vehicle.brand_name)} / ${escapeHtml(vehicle.category_name)}</div>
+                    <div class="fw-semibold">${escapeHtml(vehicle.brand_name)}</div>
                     <div class="small text-muted">
                         Registration: ${escapeHtml(vehicle.registration_number)} |
                         Engine: ${escapeHtml(vehicle.engine_number)}
                     </div>
-                    ${showStockInformation ? `
-                        <div class="small text-muted mt-2">
-                            Purchased: ${escapeHtml(String(vehicle.purchased_quantity ?? 0))} |
-                            Sold: ${escapeHtml(String(vehicle.sold_quantity ?? 0))} |
-                            Available: ${escapeHtml(String(vehicle.available_stock_quantity ?? 0))}
-                        </div>
-                        <div class="small mt-2">
-                            <span class="badge ${vehicle.stock_badge_class}">${escapeHtml(vehicle.stock_status)}</span>
-                        </div>
-                    ` : ''}
                 `;
             };
 
@@ -619,7 +629,6 @@
 
             const quickVehicleFields = {
                 brand_id: document.getElementById('quick_vehicle_brand_id'),
-                category_id: document.getElementById('quick_vehicle_category_id'),
                 name: document.getElementById('quick_vehicle_name'),
                 code: document.getElementById('quick_vehicle_code'),
                 model: document.getElementById('quick_vehicle_model'),
@@ -720,7 +729,7 @@
                     }
 
                     const newVehicle = data.vehicle;
-                    newVehicle.search = buildSearchText(newVehicle);
+                    newVehicle.search = newVehicle.search || buildSearchText(newVehicle);
                     allVehicles.unshift(newVehicle);
                     vehicleMap.set(String(newVehicle.id), newVehicle);
                     vehicleSearch.value = '';

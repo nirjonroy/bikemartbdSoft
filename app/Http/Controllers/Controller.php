@@ -22,32 +22,13 @@ class Controller extends BaseController
             'email' => 'admin@bikemartbd.com',
             'currency_code' => 'BDT',
             'timezone' => config('app.timezone', 'UTC'),
-            'show_stock_information' => true,
             'show_quantity_fields' => true,
-            'show_stock_management_module' => true,
         ]);
-    }
-
-    protected function showStockInformation(): bool
-    {
-        return (bool) $this->getBusinessSetting()->show_stock_information;
     }
 
     protected function showQuantityFields(): bool
     {
         return (bool) $this->getBusinessSetting()->show_quantity_fields;
-    }
-
-    protected function showStockManagementModule(): bool
-    {
-        return (bool) $this->getBusinessSetting()->show_stock_management_module;
-    }
-
-    protected function hiddenStockModuleResponse()
-    {
-        return redirect()
-            ->route('dashboard')
-            ->withErrors(['stock' => 'Stock management is currently hidden from business settings.']);
     }
 
     protected function getLocationManager(): LocationManager
@@ -93,9 +74,11 @@ class Controller extends BaseController
                 ->withErrors(['location' => 'Select a specific branch instead of All Branches before creating or editing branch-specific records.']);
         }
 
-        if (auth()->check() && auth()->user()->can('manage locations')) {
+        if (auth()->check() && (auth()->user()->can('view locations') || auth()->user()->can('create locations'))) {
+            $routeName = auth()->user()->can('view locations') ? 'locations.index' : 'locations.create';
+
             return redirect()
-                ->route('locations.index')
+                ->route($routeName)
                 ->withErrors(['location' => 'Create or select an active location before working with location-based modules.']);
         }
 
@@ -119,5 +102,26 @@ class Controller extends BaseController
             $activeLocation && $locationId && $activeLocation->id === $locationId,
             404
         );
+    }
+
+    protected function redirectAfterSave(array $candidates, string $statusMessage)
+    {
+        $user = auth()->user();
+
+        foreach ($candidates as $candidate) {
+            $permission = $candidate['permission'] ?? null;
+
+            if ($permission === null || ($user && $user->can($permission))) {
+                return redirect()
+                    ->route($candidate['route'], $candidate['params'] ?? [])
+                    ->with('status', $statusMessage);
+            }
+        }
+
+        if ($user && $user->can('view dashboard')) {
+            return redirect()->route('dashboard')->with('status', $statusMessage);
+        }
+
+        return redirect('/')->with('status', $statusMessage);
     }
 }

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Brand;
 use App\Models\BusinessSetting;
-use App\Models\Category;
 use App\Models\Location;
 use App\Models\Purchase;
 use App\Models\Sell;
@@ -161,7 +160,7 @@ class SellTest extends TestCase
         $this->assertDatabaseMissing('sells', ['id' => $sell->id]);
     }
 
-    public function test_cannot_create_a_sale_for_a_vehicle_that_is_not_in_stock()
+    public function test_can_create_a_sale_without_prior_purchase_or_stock_restrictions()
     {
         $user = $this->createUserWithRole();
         $vehicle = $this->createVehicle();
@@ -174,110 +173,28 @@ class SellTest extends TestCase
             'selling_date' => '2026-03-17',
         ]);
 
-        $response->assertSessionHasErrors('vehicle_id');
-        $this->assertDatabaseCount('sells', 0);
-    }
-
-    public function test_sale_records_reduce_available_stock_quantity()
-    {
-        $user = $this->createUserWithRole();
-        $vehicle = $this->createVehicle();
-
-        Purchase::create([
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Owner One',
-            'quantity' => 4,
-            'buying_price_from_owner' => '145000',
-            'purchasing_date' => '2026-03-15',
-        ]);
-
-        Sell::create([
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Customer One',
-            'quantity' => 3,
-            'selling_price_to_customer' => '165000',
-            'selling_date' => '2026-03-16',
-        ]);
-
-        $response = $this->actingAs($user)->post(route('sells.store'), [
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Customer Two',
-            'quantity' => 2,
-            'selling_price_to_customer' => '170000',
-            'selling_date' => '2026-03-17',
-        ]);
-
-        $response->assertSessionHasErrors('quantity');
+        $response->assertRedirect();
         $this->assertDatabaseCount('sells', 1);
-        $this->assertSame(1, $vehicle->fresh()->available_stock_quantity);
     }
 
-    public function test_sale_form_only_lists_vehicles_that_are_currently_in_stock()
+    public function test_sale_form_lists_all_vehicles_and_hides_profit_preview()
     {
         $user = $this->createUserWithRole();
-        $inStockVehicle = $this->createVehicle([
+        $vehicleOne = $this->createVehicle([
             'name' => 'Ready To Sell',
             'code' => 'READY',
         ]);
-        $awaitingPurchaseVehicle = $this->createVehicle([
-            'name' => 'Awaiting Purchase',
-            'code' => 'AWAIT',
-        ]);
-
-        Purchase::create([
-            'vehicle_id' => $inStockVehicle->id,
-            'name' => 'Owner One',
-            'quantity' => 2,
-            'buying_price_from_owner' => '145000',
-            'purchasing_date' => '2026-03-15',
+        $vehicleTwo = $this->createVehicle([
+            'name' => 'Catalog Bike',
+            'code' => 'CATALOG',
         ]);
 
         $response = $this->actingAs($user)->get(route('sells.create'));
 
         $response->assertOk();
         $response->assertSee('Ready To Sell');
-        $response->assertDontSee('Awaiting Purchase');
-    }
-
-    public function test_sale_form_shows_purchase_costs_and_profit_preview_for_selected_vehicle()
-    {
-        $user = $this->createUserWithRole();
-        $vehicle = $this->createVehicle([
-            'name' => 'Margin Bike',
-            'code' => 'MARGIN-001',
-        ]);
-
-        $purchase = Purchase::create([
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Margin Owner',
-            'quantity' => 2,
-            'buying_price_from_owner' => '100000',
-            'purchasing_date' => '2026-03-15',
-        ]);
-
-        $purchase->modifyingCosts()->createMany([
-            ['reason' => 'Registration fee', 'cost' => '2000'],
-            ['reason' => 'Service charge', 'cost' => '1000'],
-        ]);
-
-        $sell = Sell::create([
-            'vehicle_id' => $vehicle->id,
-            'name' => 'Margin Customer',
-            'quantity' => 1,
-            'selling_price_to_customer' => '120000',
-            'selling_date' => '2026-03-16',
-        ]);
-
-        $response = $this->actingAs($user)->get(route('sells.edit', $sell));
-
-        $response->assertOk();
-        $response->assertSee('Profit Preview');
-        $response->assertSee('Excluding modifying cost: BDT 100,000.00 total');
-        $response->assertSee('Including modifying cost: BDT 103,000.00 total');
-        $response->assertSee('BDT 70,000.00');
-        $response->assertSee('BDT 68,500.00');
-        $response->assertSee('140.00%');
-        $response->assertSee('133.01%');
+        $response->assertSee('Catalog Bike');
+        $response->assertDontSee('Profit Preview');
     }
 
     public function test_sale_index_can_be_filtered()
@@ -335,7 +252,6 @@ class SellTest extends TestCase
         $response = $this->actingAs($user)->get(route('sells.index', [
             'search' => 'Matched Customer',
             'brand_id' => $matchingVehicle->brand_id,
-            'category_id' => $matchingVehicle->category_id,
             'date_from' => '2026-03-15',
         ]));
 
@@ -504,14 +420,41 @@ class SellTest extends TestCase
         $showResponse->assertDontSeeText('Quantity');
     }
 
+    public function test_user_can_create_sale_without_delete_permission_and_is_blocked_from_deleting()
+    {
+        $seller = $this->createUserWithRole('sales-operator');
+        $vehicle = $this->createVehicle([
+            'name' => 'Restricted Sale Bike',
+            'code' => 'RST-01',
+        ]);
+
+        $this->actingAs($seller)->post(route('sells.store'), [
+            'vehicle_id' => $vehicle->id,
+            'name' => 'Buyer One',
+            'quantity' => 1,
+            'selling_price_to_customer' => '150000',
+            'selling_date' => '2026-03-19',
+        ])->assertRedirect();
+
+        $sell = Sell::first();
+
+        $indexResponse = $this->actingAs($seller)->get(route('sells.index'));
+        $indexResponse->assertOk();
+        $indexResponse->assertDontSee('>Delete</button>', false);
+
+        $this->actingAs($seller)
+            ->delete(route('sells.destroy', $sell))
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('sells', ['id' => $sell->id]);
+    }
+
     private function createVehicle(array $overrides = []): Vehicle
     {
         $brand = Brand::create(['name' => uniqid('Brand ', true)]);
-        $category = Category::create(['name' => uniqid('Category ', true)]);
 
         return Vehicle::create(array_merge([
             'brand_id' => $brand->id,
-            'category_id' => $category->id,
             'name' => 'Honda CB Hornet',
             'code' => uniqid('BM-', true),
             'model' => 'CBS',

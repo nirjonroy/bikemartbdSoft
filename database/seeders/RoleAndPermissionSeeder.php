@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Support\PermissionCatalog;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -13,21 +14,7 @@ class RoleAndPermissionSeeder extends Seeder
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $permissions = [
-            'view dashboard',
-            'manage users',
-            'manage roles',
-            'manage permissions',
-            'manage locations',
-            'manage brands',
-            'manage categories',
-            'manage vehicles',
-            'manage stock',
-            'manage purchases',
-            'manage sales',
-            'view reports',
-            'manage business settings',
-        ];
+        $permissions = PermissionCatalog::allNames();
 
         foreach ($permissions as $permission) {
             Permission::findOrCreate($permission, 'web');
@@ -35,31 +22,28 @@ class RoleAndPermissionSeeder extends Seeder
 
         $roles = [
             'super-admin' => $permissions,
-            'manager' => [
+            'manager' => array_merge([
                 'view dashboard',
-                'manage locations',
-                'manage brands',
-                'manage categories',
-                'manage vehicles',
-                'manage stock',
-                'manage purchases',
-                'manage sales',
-                'view reports',
-                'manage business settings',
-            ],
+                'view locations', 'create locations', 'edit locations', 'delete locations',
+                'view brands', 'create brands', 'edit brands', 'delete brands',
+                'view vehicles', 'create vehicles', 'edit vehicles', 'delete vehicles',
+                'view purchases', 'create purchases', 'edit purchases', 'delete purchases',
+                'view sales', 'create sales', 'edit sales', 'delete sales', 'print sales invoice',
+                'view business settings', 'edit business settings',
+                'view profile', 'edit profile', 'delete profile',
+            ], PermissionCatalog::reportPermissionNames()),
             'purchase-operator' => [
                 'view dashboard',
-                'manage brands',
-                'manage categories',
-                'manage vehicles',
-                'manage stock',
-                'manage purchases',
+                'view brands', 'create brands', 'edit brands',
+                'view vehicles', 'create vehicles', 'edit vehicles',
+                'view purchases', 'create purchases', 'edit purchases',
+                'view profile', 'edit profile',
             ],
             'sales-operator' => [
                 'view dashboard',
-                'manage vehicles',
-                'manage stock',
-                'manage sales',
+                'view vehicles', 'create vehicles',
+                'view sales', 'create sales', 'edit sales', 'print sales invoice',
+                'view profile', 'edit profile',
             ],
         ];
 

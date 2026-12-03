@@ -14,7 +14,9 @@
             <div class="card card-outline card-primary">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Vehicle Profile</h3>
-                    <a href="{{ route('vehicles.edit', $vehicle) }}" class="btn btn-sm btn-outline-primary">Edit Vehicle</a>
+                    @can('edit vehicles')
+                        <a href="{{ route('vehicles.edit', $vehicle) }}" class="btn btn-sm btn-outline-primary">Edit Vehicle</a>
+                    @endcan
                 </div>
                 <div class="card-body">
                     <dl class="row mb-0">
@@ -23,9 +25,6 @@
 
                         <dt class="col-sm-5">Brand</dt>
                         <dd class="col-sm-7">{{ $vehicle->brand->name }}</dd>
-
-                        <dt class="col-sm-5">Category</dt>
-                        <dd class="col-sm-7">{{ $vehicle->category->name }}</dd>
 
                         <dt class="col-sm-5">Model</dt>
                         <dd class="col-sm-7">{{ $vehicle->model ?: 'N/A' }}</dd>
@@ -48,19 +47,25 @@
                 </div>
             </div>
 
-            <div class="card card-outline card-success">
-                <div class="card-header">
-                    <h3 class="card-title">Quick Actions</h3>
+            @if (auth()->user()->can('create purchases') || auth()->user()->can('create sales'))
+                <div class="card card-outline card-success">
+                    <div class="card-header">
+                        <h3 class="card-title">Quick Actions</h3>
+                    </div>
+                    <div class="card-body d-grid gap-2">
+                        @can('create purchases')
+                            <a href="{{ route('purchases.create', ['vehicle_id' => $vehicle->id]) }}" class="btn btn-outline-primary">
+                                <i class="bi bi-bag-check me-1"></i>Record Purchase
+                            </a>
+                        @endcan
+                        @can('create sales')
+                            <a href="{{ route('sells.create', ['vehicle_id' => $vehicle->id]) }}" class="btn btn-outline-success">
+                                <i class="bi bi-cash-stack me-1"></i>Record Sale
+                            </a>
+                        @endcan
+                    </div>
                 </div>
-                <div class="card-body d-grid gap-2">
-                    <a href="{{ route('purchases.create', ['vehicle_id' => $vehicle->id]) }}" class="btn btn-outline-primary">
-                        <i class="bi bi-bag-check me-1"></i>Record Purchase
-                    </a>
-                    <a href="{{ route('sells.create', ['vehicle_id' => $vehicle->id]) }}" class="btn btn-outline-success">
-                        <i class="bi bi-cash-stack me-1"></i>Record Sale
-                    </a>
-                </div>
-            </div>
+            @endif
 
             <div class="card card-outline card-secondary">
                 <div class="card-header">
@@ -95,7 +100,9 @@
                                         <td>{{ $purchase->purchasing_date?->format('d M Y') }}</td>
                                         <td>{{ number_format((float) $purchase->buying_price_from_owner, 2) }}</td>
                                         <td class="text-end">
-                                            <a href="{{ route('purchases.show', $purchase) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                            @can('view purchases')
+                                                <a href="{{ route('purchases.show', $purchase) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                            @endcan
                                         </td>
                                     </tr>
                                 @empty
@@ -131,7 +138,9 @@
                                         <td>{{ $sell->selling_date?->format('d M Y') }}</td>
                                         <td>{{ number_format((float) $sell->selling_price_to_customer, 2) }}</td>
                                         <td class="text-end">
-                                            <a href="{{ route('sells.show', $sell) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                            @can('view sales')
+                                                <a href="{{ route('sells.show', $sell) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                            @endcan
                                         </td>
                                     </tr>
                                 @empty

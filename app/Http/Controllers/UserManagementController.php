@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Location;
 use App\Models\User;
+use App\Support\PermissionCatalog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class UserManagementController extends Controller
@@ -17,7 +20,7 @@ class UserManagementController extends Controller
         return view('users.index', [
             'businessSetting' => $this->getBusinessSetting(),
             'users' => User::query()
-                ->with(['roles', 'locations', 'defaultLocation'])
+                ->with(['roles', 'permissions', 'locations', 'defaultLocation'])
                 ->latest()
                 ->paginate(12),
         ]);
@@ -28,6 +31,7 @@ class UserManagementController extends Controller
         return view('users.create', $this->formViewData([
             'user' => new User(),
             'selectedRole' => old('role'),
+            'selectedPermissions' => old('permissions', []),
         ]));
     }
 
@@ -35,28 +39,36 @@ class UserManagementController extends Controller
     {
         $validated = $this->validatedData($request);
 
-        $user = User::create([
-            'default_location_id' => $validated['default_location_id'],
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-        ]);
+        $user = DB::transaction(function () use ($validated) {
+            $user = User::create([
+                'default_location_id' => $validated['default_location_id'],
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+            ]);
 
-        $user->locations()->sync($validated['location_ids']);
-        $user->syncRoles([$validated['role']]);
+            $user->locations()->sync($validated['location_ids']);
+            $user->syncRoles([$validated['role']]);
+            $user->syncPermissions($validated['permissions'] ?? []);
 
-        return redirect()
-            ->route('users.edit', $user)
-            ->with('status', 'User created successfully.');
+            return $user;
+        });
+
+        return $this->redirectAfterSave([
+            ['permission' => 'edit users', 'route' => 'users.edit', 'params' => $user],
+            ['permission' => 'view users', 'route' => 'users.index'],
+            ['permission' => 'create users', 'route' => 'users.create'],
+        ], 'User created successfully.');
     }
 
     public function edit(User $user)
     {
-        $user->load(['roles', 'locations', 'defaultLocation']);
+        $user->load(['roles', 'permissions', 'locations', 'defaultLocation']);
 
         return view('users.edit', $this->formViewData([
             'user' => $user,
             'selectedRole' => old('role', $user->roles->first()?->name),
+            'selectedPermissions' => old('permissions', $user->getDirectPermissions()->pluck('name')->all()),
         ]));
     }
 
@@ -64,25 +76,45 @@ class UserManagementController extends Controller
     {
         $validated = $this->validatedData($request, $user);
 
-        $user->default_location_id = $validated['default_location_id'];
-        $user->name = $validated['name'];
-        $user->email = $validated['email'];
-
-        if (! empty($validated['password'])) {
-            $user->password = Hash::make($validated['password']);
-        }
-
-        $user->save();
-        $user->locations()->sync($validated['location_ids']);
-        $user->syncRoles([$validated['role']]);
-
         if ($user->is(auth()->user())) {
-            $this->setActiveLocation((int) $validated['default_location_id']);
+            $newRole = Role::findByName($validated['role'], 'web');
+            $directPermissions = $validated['permissions'] ?? [];
+
+            if (! $newRole->hasPermissionTo('edit users') && ! in_array('edit users', $directPermissions, true)) {
+                return redirect()
+                    ->route('users.edit', $user)
+                    ->withInput()
+                    ->withErrors(['role' => 'You cannot remove user edit access from your own account.']);
+            }
         }
 
-        return redirect()
-            ->route('users.edit', $user)
-            ->with('status', 'User updated successfully.');
+        DB::transaction(function () use ($user, $validated) {
+            $user->default_location_id = $validated['default_location_id'];
+            $user->name = $validated['name'];
+            $user->email = $validated['email'];
+
+            if (! empty($validated['password'])) {
+                $user->password = Hash::make($validated['password']);
+            }
+
+            $user->save();
+            $user->locations()->sync($validated['location_ids']);
+            $user->syncRoles([$validated['role']]);
+            $user->syncPermissions($validated['permissions'] ?? []);
+        });
+
+        if ($user->is(auth()->user()) && ! $this->isAllLocationsMode()) {
+            $currentActiveId = $this->getActiveLocation()?->id;
+
+            if (! $currentActiveId || ! in_array($currentActiveId, $validated['location_ids'], true)) {
+                $this->setActiveLocation((int) $validated['default_location_id']);
+            }
+        }
+
+        return $this->redirectAfterSave([
+            ['permission' => 'edit users', 'route' => 'users.edit', 'params' => $user],
+            ['permission' => 'view users', 'route' => 'users.index'],
+        ], 'User updated successfully.');
     }
 
     public function destroy(User $user)
@@ -105,10 +137,16 @@ class UserManagementController extends Controller
         /** @var \App\Models\User $user */
         $user = $overrides['user'] ?? new User();
         $activeLocationId = $this->getActiveLocation()?->id;
+        $roles = Role::query()->with('permissions')->orderBy('name')->get();
+        $permissions = Permission::query()->orderBy('name')->get();
 
         return array_merge([
             'businessSetting' => $this->getBusinessSetting(),
-            'roles' => Role::query()->orderBy('name')->get(),
+            'roles' => $roles,
+            'permissionGroups' => PermissionCatalog::groupsForPermissions($permissions),
+            'rolePermissionsMap' => $roles
+                ->mapWithKeys(fn (Role $role) => [$role->name => $role->permissions->pluck('name')->values()->all()])
+                ->all(),
             'locations' => Location::query()
                 ->where('is_active', true)
                 ->orderBy('name')
@@ -136,7 +174,9 @@ class UserManagementController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user)],
             'password' => $passwordRules,
-            'role' => ['required', 'string', Rule::exists('roles', 'name')],
+            'role' => ['required', 'string', Rule::exists('roles', 'name')->where('guard_name', 'web')],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['string', Rule::exists('permissions', 'name')->where('guard_name', 'web')],
             'location_ids' => ['required', 'array', 'min:1'],
             'location_ids.*' => [
                 'required',

@@ -32,11 +32,17 @@
                     <div class="row g-3 align-items-end">
                         <div class="col-md-4">
                             <label for="date_from" class="form-label">From Date</label>
-                            <input type="date" id="date_from" name="date_from" class="form-control" value="{{ $dateFrom }}">
+                            <input type="date" id="date_from" name="date_from" class="form-control @error('date_from') is-invalid @enderror" value="{{ old('date_from', $dateFrom) }}">
+                            @error('date_from')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
                         </div>
                         <div class="col-md-4">
                             <label for="date_to" class="form-label">To Date</label>
-                            <input type="date" id="date_to" name="date_to" class="form-control" value="{{ $dateTo }}">
+                            <input type="date" id="date_to" name="date_to" class="form-control @error('date_to') is-invalid @enderror" value="{{ old('date_to', $dateTo) }}">
+                            @error('date_to')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
                         </div>
                         <div class="col-md-4 d-flex gap-2">
                             <button type="submit" class="btn btn-primary">

@@ -57,9 +57,13 @@
         </div>
 
         <div class="col-lg-8">
-            @include('profile.partials.update-profile-information-form')
-            @include('profile.partials.update-password-form')
-            @include('profile.partials.delete-user-form')
+            @can('edit profile')
+                @include('profile.partials.update-profile-information-form')
+                @include('profile.partials.update-password-form')
+            @endcan
+            @can('delete profile')
+                @include('profile.partials.delete-user-form')
+            @endcan
         </div>
     </div>
 @endsection

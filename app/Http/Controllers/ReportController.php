@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Brand;
-use App\Models\Category;
 use App\Models\Purchase;
 use App\Models\PurchaseModifyingCost;
 use App\Models\Sell;
@@ -11,97 +10,11 @@ use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class ReportController extends Controller
 {
-    public function profitLoss(Request $request)
-    {
-        $activeLocation = $this->getActiveLocation();
-        $selectedLocationIds = $this->getSelectedLocationIds();
-
-        if ($selectedLocationIds->isEmpty()) {
-            return $this->missingLocationResponse();
-        }
-
-        $filters = $this->validatedDateFilters($request);
-
-        $purchases = $this->purchaseQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category', 'modifyingCosts'])
-            ->get();
-
-        $sells = $this->sellQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category'])
-            ->get();
-
-        $averageCostByVehicle = $this->averageUnitCostByVehicle($selectedLocationIds->all(), $filters['date_to'] ?? null);
-        $estimatedCostOfSales = (float) $sells->sum(function (Sell $sell) use ($averageCostByVehicle) {
-            return $sell->quantity * (float) ($averageCostByVehicle[$sell->vehicle_id] ?? 0);
-        });
-
-        $totalPurchaseSpend = (float) $purchases->sum(fn (Purchase $purchase) => $purchase->grand_total);
-        $totalSalesRevenue = (float) $sells->sum('selling_price_to_customer');
-        $estimatedProfit = $totalSalesRevenue - $estimatedCostOfSales;
-
-        $vehicleProfitability = $sells
-            ->groupBy('vehicle_id')
-            ->map(function (Collection $vehicleSells, $vehicleId) use ($averageCostByVehicle) {
-                /** @var \App\Models\Sell $firstSale */
-                $firstSale = $vehicleSells->first();
-                $vehicle = $firstSale->vehicle;
-                $soldQuantity = (int) $vehicleSells->sum('quantity');
-                $revenue = (float) $vehicleSells->sum('selling_price_to_customer');
-                $averageUnitCost = (float) ($averageCostByVehicle[$vehicleId] ?? 0);
-                $estimatedCost = $averageUnitCost * $soldQuantity;
-
-                return [
-                    'vehicle' => $this->stackedCell(
-                        $vehicle?->display_name ?: 'Unknown vehicle',
-                        ($vehicle?->brand?->name ?: 'No brand') . ' / ' . ($vehicle?->category?->name ?: 'No category')
-                    ),
-                    'sold_quantity' => $soldQuantity,
-                    'revenue' => $this->money($revenue),
-                    'average_unit_cost' => $this->money($averageUnitCost),
-                    'estimated_cost' => $this->money($estimatedCost),
-                    'estimated_profit' => $this->money($revenue - $estimatedCost),
-                ];
-            })
-            ->sortByDesc(fn (array $row) => $this->numericValue($row['estimated_profit']))
-            ->values()
-            ->all();
-
-        return $this->renderReport(
-            'Profit / Loss Report',
-            'reports.profit-loss',
-            'Estimated branch profitability for the selected period.',
-            [
-                $this->summaryCard('Purchase Spend', $this->money($totalPurchaseSpend), 'Total purchase cost in the selected period.', 'danger', 'bi bi-bag-check'),
-                $this->summaryCard('Sales Revenue', $this->money($totalSalesRevenue), 'Total sales value in the selected period.', 'success', 'bi bi-cash-stack'),
-                $this->summaryCard('Estimated Cost of Sales', $this->money($estimatedCostOfSales), 'Average purchase cost per unit applied to sold items.', 'warning', 'bi bi-calculator'),
-                $this->summaryCard('Estimated Profit / Loss', $this->money($estimatedProfit), $estimatedProfit >= 0 ? 'Positive margin for the selected period.' : 'Negative margin for the selected period.', $estimatedProfit >= 0 ? 'primary' : 'secondary', 'bi bi-graph-up-arrow'),
-            ],
-            [
-                [
-                    'title' => 'Product Profitability',
-                    'description' => 'Revenue and estimated profit grouped by sold vehicle/product.',
-                    'columns' => [
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'sold_quantity', 'label' => 'Sold Qty'],
-                        ['key' => 'revenue', 'label' => 'Revenue'],
-                        ['key' => 'average_unit_cost', 'label' => 'Avg Cost / Unit'],
-                        ['key' => 'estimated_cost', 'label' => 'Estimated Cost'],
-                        ['key' => 'estimated_profit', 'label' => 'Estimated Profit / Loss'],
-                    ],
-                    'rows' => $vehicleProfitability,
-                    'empty' => 'No sales are available for the selected date range.',
-                ],
-            ],
-            $filters,
-            $activeLocation,
-            'This report estimates cost of sales using the average purchase cost per unit for each vehicle in the active location.'
-        );
-    }
-
     public function purchaseSale(Request $request)
     {
         $activeLocation = $this->getActiveLocation();
@@ -112,13 +25,14 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $purchases = $this->purchaseQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category', 'modifyingCosts'])
+            ->with(['vehicle.brand', 'modifyingCosts'])
             ->get();
 
         $sells = $this->sellQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category'])
+            ->with(['vehicle.brand'])
             ->get();
 
         $dailyPurchases = $purchases->groupBy(fn (Purchase $purchase) => optional($purchase->purchasing_date)->format('Y-m-d'));
@@ -130,106 +44,133 @@ class ReportController extends Controller
             ->filter()
             ->unique()
             ->sortDesc()
-            ->map(function (string $date) use ($dailyPurchases, $dailySales) {
+            ->map(function (string $date) use ($dailyPurchases, $dailySales, $showQuantity) {
                 $purchaseRows = $dailyPurchases->get($date, collect());
                 $saleRows = $dailySales->get($date, collect());
                 $purchaseTotal = (float) $purchaseRows->sum(fn (Purchase $purchase) => $purchase->grand_total);
                 $saleTotal = (float) $saleRows->sum('selling_price_to_customer');
 
-                return [
+                $row = [
                     'date' => $this->formatDateString($date),
                     'purchase_records' => $purchaseRows->count(),
-                    'purchased_units' => (int) $purchaseRows->sum('quantity'),
                     'purchase_total' => $this->money($purchaseTotal),
                     'sale_records' => $saleRows->count(),
-                    'sold_units' => (int) $saleRows->sum('quantity'),
                     'sale_total' => $this->money($saleTotal),
                     'net_flow' => $this->money($saleTotal - $purchaseTotal),
                 ];
+
+                if ($showQuantity) {
+                    $row['purchased_units'] = (int) $purchaseRows->sum('quantity');
+                    $row['sold_units'] = (int) $saleRows->sum('quantity');
+                }
+
+                return $row;
             })
             ->values()
             ->all();
 
         $recentPurchases = $purchases
-            ->sortByDesc(fn (Purchase $purchase) => optional($purchase->purchasing_date)?->timestamp ?? 0)
+            ->sortByDesc(fn (Purchase $purchase) => [(optional($purchase->purchasing_date)?->timestamp ?? 0), $purchase->id])
             ->take(10)
-            ->map(fn (Purchase $purchase) => [
-                'date' => $purchase->purchasing_date?->format('d M Y') ?: 'N/A',
-                'vehicle' => $this->stackedCell(
-                    $purchase->vehicle?->display_name ?: 'Unknown vehicle',
-                    ($purchase->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($purchase->vehicle?->category?->name ?: 'No category')
-                ),
-                'party' => $this->stackedCell($purchase->name, $purchase->mobile_number ?: 'Mobile not added'),
-                'quantity' => $purchase->quantity,
-                'amount' => $this->money((float) $purchase->grand_total),
-            ])
+            ->map(function (Purchase $purchase) use ($showQuantity) {
+                $row = [
+                    'date' => $purchase->purchasing_date?->format('d M Y') ?: 'N/A',
+                    'vehicle' => $this->stackedCell(
+                        $purchase->vehicle?->display_name ?: 'Unknown vehicle',
+                        $purchase->vehicle?->brand?->name ?: 'No brand'
+                    ),
+                    'party' => $this->stackedCell($purchase->name, $purchase->mobile_number ?: 'Mobile not added'),
+                    'amount' => $this->money((float) $purchase->grand_total),
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $purchase->quantity;
+                }
+
+                return $row;
+            })
             ->values()
             ->all();
 
         $recentSales = $sells
-            ->sortByDesc(fn (Sell $sell) => optional($sell->selling_date)?->timestamp ?? 0)
+            ->sortByDesc(fn (Sell $sell) => [(optional($sell->selling_date)?->timestamp ?? 0), $sell->id])
             ->take(10)
-            ->map(fn (Sell $sell) => [
-                'date' => $sell->selling_date?->format('d M Y') ?: 'N/A',
-                'vehicle' => $this->stackedCell(
-                    $sell->vehicle?->display_name ?: 'Unknown vehicle',
-                    ($sell->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($sell->vehicle?->category?->name ?: 'No category')
-                ),
-                'party' => $this->stackedCell($sell->name, $sell->mobile_number ?: 'Mobile not added'),
-                'quantity' => $sell->quantity,
-                'amount' => $this->money((float) $sell->selling_price_to_customer),
-            ])
+            ->map(function (Sell $sell) use ($showQuantity) {
+                $row = [
+                    'date' => $sell->selling_date?->format('d M Y') ?: 'N/A',
+                    'vehicle' => $this->stackedCell(
+                        $sell->vehicle?->display_name ?: 'Unknown vehicle',
+                        $sell->vehicle?->brand?->name ?: 'No brand'
+                    ),
+                    'party' => $this->stackedCell($sell->name, $sell->mobile_number ?: 'Mobile not added'),
+                    'amount' => $this->money((float) $sell->selling_price_to_customer),
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $sell->quantity;
+                }
+
+                return $row;
+            })
             ->values()
             ->all();
+
+        $summaryCards = [
+            $this->summaryCard('Purchase Records', (string) $purchases->count(), 'Number of purchase entries in the selected period.', 'primary', 'bi bi-bag-check'),
+            $this->summaryCard('Purchase Total', $this->money((float) $purchases->sum(fn (Purchase $p) => $p->grand_total)), 'Total purchase value.', 'info', 'bi bi-wallet2'),
+            $this->summaryCard('Sale Records', (string) $sells->count(), 'Number of sale entries in the selected period.', 'success', 'bi bi-cash-stack'),
+            $this->summaryCard('Sale Total', $this->money((float) $sells->sum('selling_price_to_customer')), 'Total sales value.', 'warning', 'bi bi-cash-coin'),
+        ];
+
+        $dailyColumns = array_values(array_filter([
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'purchase_records', 'label' => 'Purchase Records'],
+            $showQuantity ? ['key' => 'purchased_units', 'label' => 'Purchased Units'] : null,
+            ['key' => 'purchase_total', 'label' => 'Purchase Total'],
+            ['key' => 'sale_records', 'label' => 'Sale Records'],
+            $showQuantity ? ['key' => 'sold_units', 'label' => 'Sold Units'] : null,
+            ['key' => 'sale_total', 'label' => 'Sale Total'],
+            ['key' => 'net_flow', 'label' => 'Net Flow'],
+        ]));
+
+        $recentPurchaseColumns = array_values(array_filter([
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            ['key' => 'party', 'label' => 'Supplier / Owner'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Amount'],
+        ]));
+
+        $recentSaleColumns = array_values(array_filter([
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            ['key' => 'party', 'label' => 'Customer'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Amount'],
+        ]));
 
         return $this->renderReport(
             'Purchase & Sale Report',
             'reports.purchase-sale',
-            'Combined purchasing and selling activity for the active branch.',
-            [
-                $this->summaryCard('Purchase Records', (string) $purchases->count(), 'Number of purchase entries in the selected period.', 'primary', 'bi bi-bag-check'),
-                $this->summaryCard('Purchased Units', (string) $purchases->sum('quantity'), 'Total units purchased.', 'info', 'bi bi-box-arrow-in-down'),
-                $this->summaryCard('Sale Records', (string) $sells->count(), 'Number of sale entries in the selected period.', 'success', 'bi bi-cash-stack'),
-                $this->summaryCard('Sold Units', (string) $sells->sum('quantity'), 'Total units sold.', 'warning', 'bi bi-box-arrow-up'),
-            ],
+            'Combined purchasing and selling activity for the selected branch scope.',
+            $summaryCards,
             [
                 [
                     'title' => 'Daily Movement Summary',
                     'description' => 'Day-wise comparison between purchases and sales.',
-                    'columns' => [
-                        ['key' => 'date', 'label' => 'Date'],
-                        ['key' => 'purchase_records', 'label' => 'Purchase Records'],
-                        ['key' => 'purchased_units', 'label' => 'Purchased Units'],
-                        ['key' => 'purchase_total', 'label' => 'Purchase Total'],
-                        ['key' => 'sale_records', 'label' => 'Sale Records'],
-                        ['key' => 'sold_units', 'label' => 'Sold Units'],
-                        ['key' => 'sale_total', 'label' => 'Sale Total'],
-                        ['key' => 'net_flow', 'label' => 'Net Flow'],
-                    ],
+                    'columns' => $dailyColumns,
                     'rows' => $dailyMovement,
                     'empty' => 'No purchase or sale records are available for the selected period.',
                 ],
                 [
                     'title' => 'Recent Purchases',
-                    'columns' => [
-                        ['key' => 'date', 'label' => 'Date'],
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'party', 'label' => 'Supplier / Owner'],
-                        ['key' => 'quantity', 'label' => 'Qty'],
-                        ['key' => 'amount', 'label' => 'Amount'],
-                    ],
+                    'columns' => $recentPurchaseColumns,
                     'rows' => $recentPurchases,
                     'empty' => 'No purchases are available for the selected period.',
                 ],
                 [
                     'title' => 'Recent Sales',
-                    'columns' => [
-                        ['key' => 'date', 'label' => 'Date'],
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'party', 'label' => 'Customer'],
-                        ['key' => 'quantity', 'label' => 'Qty'],
-                        ['key' => 'amount', 'label' => 'Amount'],
-                    ],
+                    'columns' => $recentSaleColumns,
                     'rows' => $recentSales,
                     'empty' => 'No sales are available for the selected period.',
                 ],
@@ -249,6 +190,7 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $purchases = $this->purchaseQuery($selectedLocationIds->all(), $filters)
             ->with(['vehicle', 'modifyingCosts'])
@@ -260,17 +202,22 @@ class ReportController extends Controller
 
         $supplierRows = $purchases
             ->groupBy(fn (Purchase $purchase) => mb_strtolower(trim($purchase->name . '|' . $purchase->mobile_number)))
-            ->map(function (Collection $rows) {
+            ->map(function (Collection $rows) use ($showQuantity) {
                 /** @var \App\Models\Purchase $first */
                 $first = $rows->first();
 
-                return [
+                $row = [
                     'name' => $this->stackedCell($first->name, $first->mobile_number ?: 'Mobile not added'),
                     'transactions' => $rows->count(),
-                    'quantity' => (int) $rows->sum('quantity'),
                     'amount' => $this->money((float) $rows->sum(fn (Purchase $purchase) => $purchase->grand_total)),
                     'latest' => optional($rows->sortByDesc('purchasing_date')->first()->purchasing_date)->format('d M Y') ?: 'N/A',
                 ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = (int) $rows->sum('quantity');
+                }
+
+                return $row;
             })
             ->sortByDesc('transactions')
             ->values()
@@ -278,21 +225,42 @@ class ReportController extends Controller
 
         $customerRows = $sells
             ->groupBy(fn (Sell $sell) => mb_strtolower(trim($sell->name . '|' . $sell->mobile_number)))
-            ->map(function (Collection $rows) {
+            ->map(function (Collection $rows) use ($showQuantity) {
                 /** @var \App\Models\Sell $first */
                 $first = $rows->first();
 
-                return [
+                $row = [
                     'name' => $this->stackedCell($first->name, $first->mobile_number ?: 'Mobile not added'),
                     'transactions' => $rows->count(),
-                    'quantity' => (int) $rows->sum('quantity'),
                     'amount' => $this->money((float) $rows->sum('selling_price_to_customer')),
                     'latest' => optional($rows->sortByDesc('selling_date')->first()->selling_date)->format('d M Y') ?: 'N/A',
                 ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = (int) $rows->sum('quantity');
+                }
+
+                return $row;
             })
             ->sortByDesc('transactions')
             ->values()
             ->all();
+
+        $supplierColumns = array_values(array_filter([
+            ['key' => 'name', 'label' => 'Supplier / Owner'],
+            ['key' => 'transactions', 'label' => 'Transactions'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Purchase Total'],
+            ['key' => 'latest', 'label' => 'Latest Purchase'],
+        ]));
+
+        $customerColumns = array_values(array_filter([
+            ['key' => 'name', 'label' => 'Customer'],
+            ['key' => 'transactions', 'label' => 'Transactions'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Sale Total'],
+            ['key' => 'latest', 'label' => 'Latest Sale'],
+        ]));
 
         return $this->renderReport(
             'Supplier & Customer Report',
@@ -307,114 +275,19 @@ class ReportController extends Controller
             [
                 [
                     'title' => 'Supplier / Owner Summary',
-                    'columns' => [
-                        ['key' => 'name', 'label' => 'Supplier / Owner'],
-                        ['key' => 'transactions', 'label' => 'Transactions'],
-                        ['key' => 'quantity', 'label' => 'Qty'],
-                        ['key' => 'amount', 'label' => 'Purchase Total'],
-                        ['key' => 'latest', 'label' => 'Latest Purchase'],
-                    ],
+                    'columns' => $supplierColumns,
                     'rows' => $supplierRows,
                     'empty' => 'No suppliers or owners were found for the selected period.',
                 ],
                 [
                     'title' => 'Customer Summary',
-                    'columns' => [
-                        ['key' => 'name', 'label' => 'Customer'],
-                        ['key' => 'transactions', 'label' => 'Transactions'],
-                        ['key' => 'quantity', 'label' => 'Qty'],
-                        ['key' => 'amount', 'label' => 'Sale Total'],
-                        ['key' => 'latest', 'label' => 'Latest Sale'],
-                    ],
+                    'columns' => $customerColumns,
                     'rows' => $customerRows,
                     'empty' => 'No customers were found for the selected period.',
                 ],
             ],
             $filters,
             $activeLocation
-        );
-    }
-
-    public function stock()
-    {
-        if (! $this->showStockManagementModule()) {
-            return $this->hiddenStockModuleResponse();
-        }
-
-        $activeLocation = $this->getActiveLocation();
-        $selectedLocationIds = $this->getSelectedLocationIds();
-
-        if ($selectedLocationIds->isEmpty()) {
-            return $this->missingLocationResponse();
-        }
-
-        $vehicles = Vehicle::query()
-            ->with([
-                'brand',
-                'category',
-                'purchases' => fn ($query) => $query
-                    ->whereIn('location_id', $selectedLocationIds->all())
-                    ->with('modifyingCosts')
-                    ->latest('purchasing_date'),
-                'sells' => fn ($query) => $query
-                    ->whereIn('location_id', $selectedLocationIds->all())
-                    ->latest('selling_date'),
-            ])
-            ->withStockForLocation($selectedLocationIds->all())
-            ->orderBy('name')
-            ->get()
-            ->map(function (Vehicle $vehicle) {
-                $purchaseRows = $vehicle->purchases;
-                $totalPurchaseCost = (float) $purchaseRows->sum(fn (Purchase $purchase) => $purchase->grand_total);
-                $totalPurchasedQuantity = max((int) $purchaseRows->sum('quantity'), 1);
-                $averageUnitCost = $purchaseRows->isNotEmpty()
-                    ? $totalPurchaseCost / $totalPurchasedQuantity
-                    : 0;
-
-                return [
-                    'vehicle' => $this->stackedCell(
-                        $vehicle->display_name,
-                        $vehicle->brand->name . ' / ' . $vehicle->category->name
-                    ),
-                    'purchased' => $vehicle->purchased_quantity,
-                    'sold' => $vehicle->sold_quantity,
-                    'available' => $vehicle->available_stock_quantity,
-                    'average_cost' => $this->money($averageUnitCost),
-                    'stock_value' => $this->money($averageUnitCost * $vehicle->available_stock_quantity),
-                    'status' => $this->badgeCell($vehicle->stock_status, $vehicle->stock_badge_class),
-                ];
-            });
-
-        return $this->renderReport(
-            'Stock Report',
-            'reports.stock',
-            'Current stock snapshot for the active branch.',
-            [
-                $this->summaryCard('Catalog Items', (string) $vehicles->count(), 'Total products in the catalog.', 'primary', 'bi bi-bicycle'),
-                $this->summaryCard('Purchased Units', (string) $vehicles->sum('purchased'), 'Units received into this branch.', 'info', 'bi bi-box-arrow-in-down'),
-                $this->summaryCard('Sold Units', (string) $vehicles->sum('sold'), 'Units sold from this branch.', 'danger', 'bi bi-box-arrow-up'),
-                $this->summaryCard('Available Stock', (string) $vehicles->sum('available'), 'Units currently available.', 'success', 'bi bi-box-seam'),
-            ],
-            [
-                [
-                    'title' => 'Branch Stock Position',
-                    'columns' => [
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'purchased', 'label' => 'Purchased'],
-                        ['key' => 'sold', 'label' => 'Sold'],
-                        ['key' => 'available', 'label' => 'Available'],
-                        ['key' => 'average_cost', 'label' => 'Avg Cost / Unit'],
-                        ['key' => 'stock_value', 'label' => 'Stock Value'],
-                        ['key' => 'status', 'label' => 'Status'],
-                    ],
-                    'rows' => $vehicles->all(),
-                    'empty' => 'No stock records are available for this location.',
-                ],
-            ],
-            [],
-            $activeLocation,
-            null,
-            false
         );
     }
 
@@ -428,57 +301,66 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $sells = $this->sellQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category'])
+            ->with(['vehicle.brand'])
             ->get();
 
         $rows = $sells
             ->groupBy('vehicle_id')
-            ->map(function (Collection $vehicleSells) {
+            ->map(function (Collection $vehicleSells) use ($showQuantity) {
                 /** @var \App\Models\Sell $first */
                 $first = $vehicleSells->first();
                 $quantity = (int) $vehicleSells->sum('quantity');
                 $revenue = (float) $vehicleSells->sum('selling_price_to_customer');
 
-                return [
+                $row = [
                     'vehicle' => $this->stackedCell(
                         $first->vehicle?->display_name ?: 'Unknown vehicle',
-                        ($first->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($first->vehicle?->category?->name ?: 'No category')
+                        $first->vehicle?->brand?->name ?: 'No brand'
                     ),
                     'sale_records' => $vehicleSells->count(),
-                    'sold_quantity' => $quantity,
                     'revenue' => $this->money($revenue),
-                    'average_unit_price' => $this->money($quantity > 0 ? $revenue / $quantity : 0),
+                    'revenue_raw' => $revenue,
                     'last_sold' => optional($vehicleSells->sortByDesc('selling_date')->first()->selling_date)->format('d M Y') ?: 'N/A',
                 ];
+
+                if ($showQuantity) {
+                    $row['sold_quantity'] = $quantity;
+                    $row['average_unit_price'] = $this->money($quantity > 0 ? $revenue / $quantity : 0);
+                }
+
+                return $row;
             })
-            ->sortByDesc('sold_quantity')
+            ->sortByDesc($showQuantity ? 'sold_quantity' : 'revenue_raw')
             ->values();
 
         $topProductName = data_get($rows->first(), 'vehicle.plain', 'N/A');
 
+        $columns = array_values(array_filter([
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            ['key' => 'sale_records', 'label' => 'Sale Records'],
+            $showQuantity ? ['key' => 'sold_quantity', 'label' => 'Sold Qty'] : null,
+            ['key' => 'revenue', 'label' => 'Revenue'],
+            $showQuantity ? ['key' => 'average_unit_price', 'label' => 'Avg Sale / Unit'] : null,
+            ['key' => 'last_sold', 'label' => 'Last Sold'],
+        ]));
+
         return $this->renderReport(
             'Trending Products',
             'reports.trending-products',
-            'Top-selling vehicle/products for the selected period.',
+            'Top-selling vehicles/products for the selected period.',
             [
                 $this->summaryCard('Products Sold', (string) $rows->count(), 'Unique products sold in the selected period.', 'primary', 'bi bi-stars'),
-                $this->summaryCard('Sold Units', (string) $sells->sum('quantity'), 'Total sold quantity in the selected period.', 'success', 'bi bi-graph-up'),
+                $this->summaryCard('Sale Records', (string) $sells->count(), 'Total sale transactions in the selected period.', 'success', 'bi bi-graph-up'),
                 $this->summaryCard('Sales Revenue', $this->money((float) $sells->sum('selling_price_to_customer')), 'Total revenue from sold items.', 'warning', 'bi bi-cash-stack'),
-                $this->summaryCard('Top Product', $topProductName, 'Best performer by sold quantity.', 'info', 'bi bi-trophy'),
+                $this->summaryCard('Top Product', $topProductName, 'Best performing item in the selected period.', 'info', 'bi bi-trophy'),
             ],
             [
                 [
                     'title' => 'Trending Product Ranking',
-                    'columns' => [
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'sale_records', 'label' => 'Sale Records'],
-                        ['key' => 'sold_quantity', 'label' => 'Sold Qty'],
-                        ['key' => 'revenue', 'label' => 'Revenue'],
-                        ['key' => 'average_unit_price', 'label' => 'Avg Sale / Unit'],
-                        ['key' => 'last_sold', 'label' => 'Last Sold'],
-                    ],
+                    'columns' => $columns,
                     'rows' => $rows->all(),
                     'empty' => 'No sales data is available to rank products for the selected period.',
                 ],
@@ -497,63 +379,73 @@ class ReportController extends Controller
             return $this->missingLocationResponse();
         }
 
+        $showQuantity = $this->showQuantityFields();
+        $locationIds = $selectedLocationIds->all();
+
         $vehicles = Vehicle::query()
             ->with([
                 'brand',
-                'category',
                 'purchases' => fn ($query) => $query
-                    ->where('location_id', $activeLocation->id)
-                    ->latest('purchasing_date'),
+                    ->whereIn('location_id', $locationIds)
+                    ->latest('purchasing_date')
+                    ->latest('id'),
                 'sells' => fn ($query) => $query
-                    ->where('location_id', $activeLocation->id)
-                    ->latest('selling_date'),
+                    ->whereIn('location_id', $locationIds)
+                    ->latest('selling_date')
+                    ->latest('id'),
             ])
-            ->withStockForLocation($selectedLocationIds->all())
             ->orderBy('name')
             ->get()
-            ->map(function (Vehicle $vehicle) {
-                return [
+            ->map(function (Vehicle $vehicle) use ($showQuantity) {
+                $row = [
                     'vehicle' => $this->stackedCell(
                         $vehicle->display_name,
-                        $vehicle->brand->name . ' / ' . $vehicle->category->name
+                        $vehicle->brand?->name ?: 'No brand'
                     ),
                     'registration' => $vehicle->registration_number ?: 'Not added',
-                    'purchased' => $vehicle->purchased_quantity,
-                    'sold' => $vehicle->sold_quantity,
-                    'available' => $vehicle->available_stock_quantity,
+                    'purchase_records' => $vehicle->purchases->count(),
+                    'sale_records' => $vehicle->sells->count(),
                     'latest_purchase' => optional($vehicle->purchases->first()?->purchasing_date)->format('d M Y') ?: 'N/A',
                     'latest_sale' => optional($vehicle->sells->first()?->selling_date)->format('d M Y') ?: 'N/A',
-                    'status' => $this->badgeCell($vehicle->stock_status, $vehicle->stock_badge_class),
                 ];
+
+                if ($showQuantity) {
+                    $row['purchased'] = (int) $vehicle->purchases->sum('quantity');
+                    $row['sold'] = (int) $vehicle->sells->sum('quantity');
+                }
+
+                return $row;
             });
 
-        $inStockCount = $vehicles->filter(fn (array $row) => data_get($row, 'status.value') === 'In Stock')->count();
-        $outOfStockCount = $vehicles->filter(fn (array $row) => data_get($row, 'status.value') === 'Out of Stock')->count();
-        $notPurchasedCount = $vehicles->filter(fn (array $row) => data_get($row, 'status.value') === 'Not Purchased')->count();
+        $withPurchasesCount = $vehicles->filter(fn (array $row) => $row['purchase_records'] > 0)->count();
+        $withSalesCount = $vehicles->filter(fn (array $row) => $row['sale_records'] > 0)->count();
+        $noTransactionsCount = $vehicles->filter(fn (array $row) => $row['purchase_records'] === 0 && $row['sale_records'] === 0)->count();
+
+        $columns = array_values(array_filter([
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            ['key' => 'registration', 'label' => 'Registration'],
+            ['key' => 'purchase_records', 'label' => 'Purchases'],
+            $showQuantity ? ['key' => 'purchased', 'label' => 'Purchased Qty'] : null,
+            ['key' => 'sale_records', 'label' => 'Sales'],
+            $showQuantity ? ['key' => 'sold', 'label' => 'Sold Qty'] : null,
+            ['key' => 'latest_purchase', 'label' => 'Latest Purchase'],
+            ['key' => 'latest_sale', 'label' => 'Latest Sale'],
+        ]));
 
         return $this->renderReport(
             'Items Report',
             'reports.items',
-            'Catalog-wide item status for the active branch.',
+            'Catalog-wide vehicle/product transaction summary for the selected branch scope.',
             [
                 $this->summaryCard('Catalog Items', (string) $vehicles->count(), 'Total products in the catalog.', 'primary', 'bi bi-boxes'),
-                $this->summaryCard('In Stock', (string) $inStockCount, 'Products with available stock.', 'success', 'bi bi-box-seam'),
-                $this->summaryCard('Out of Stock', (string) $outOfStockCount, 'Products with zero available stock after purchase.', 'warning', 'bi bi-exclamation-triangle'),
-                $this->summaryCard('Not Purchased', (string) $notPurchasedCount, 'Products never purchased in this branch.', 'secondary', 'bi bi-clock-history'),
+                $this->summaryCard('Purchased Items', (string) $withPurchasesCount, 'Items with at least one purchase record.', 'info', 'bi bi-bag-check'),
+                $this->summaryCard('Sold Items', (string) $withSalesCount, 'Items with at least one sale record.', 'success', 'bi bi-cash-stack'),
+                $this->summaryCard('No Activity', (string) $noTransactionsCount, 'Catalog items with no purchases or sales yet.', 'secondary', 'bi bi-clock-history'),
             ],
             [
                 [
                     'title' => 'Item Listing',
-                    'columns' => [
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'registration', 'label' => 'Registration'],
-                        ['key' => 'purchased', 'label' => 'Purchased'],
-                        ['key' => 'sold', 'label' => 'Sold'],
-                        ['key' => 'available', 'label' => 'Available'],
-                        ['key' => 'latest_purchase', 'label' => 'Latest Purchase'],
-                        ['key' => 'latest_sale', 'label' => 'Latest Sale'],
-                        ['key' => 'status', 'label' => 'Status'],
-                    ],
+                    'columns' => $columns,
                     'rows' => $vehicles->all(),
                     'empty' => 'No items are available in the catalog.',
                 ],
@@ -575,34 +467,50 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $purchases = $this->purchaseQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category', 'modifyingCosts'])
+            ->with(['vehicle.brand', 'modifyingCosts'])
             ->get();
 
         $rows = $purchases
             ->groupBy('vehicle_id')
-            ->map(function (Collection $vehiclePurchases) {
+            ->map(function (Collection $vehiclePurchases) use ($showQuantity) {
                 /** @var \App\Models\Purchase $first */
                 $first = $vehiclePurchases->first();
                 $totalQuantity = (int) $vehiclePurchases->sum('quantity');
                 $totalSpend = (float) $vehiclePurchases->sum(fn (Purchase $purchase) => $purchase->grand_total);
 
-                return [
+                $row = [
                     'vehicle' => $this->stackedCell(
                         $first->vehicle?->display_name ?: 'Unknown vehicle',
-                        ($first->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($first->vehicle?->category?->name ?: 'No category')
+                        $first->vehicle?->brand?->name ?: 'No brand'
                     ),
                     'records' => $vehiclePurchases->count(),
-                    'quantity' => $totalQuantity,
                     'purchase_total' => $this->money($totalSpend),
-                    'average_cost' => $this->money($totalQuantity > 0 ? $totalSpend / $totalQuantity : 0),
+                    'total_spend_raw' => $totalSpend,
                     'latest_purchase' => optional($vehiclePurchases->sortByDesc('purchasing_date')->first()->purchasing_date)->format('d M Y') ?: 'N/A',
                 ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $totalQuantity;
+                    $row['average_cost'] = $this->money($totalQuantity > 0 ? $totalSpend / $totalQuantity : 0);
+                }
+
+                return $row;
             })
-            ->sortByDesc('quantity')
+            ->sortByDesc($showQuantity ? 'quantity' : 'total_spend_raw')
             ->values()
             ->all();
+
+        $columns = array_values(array_filter([
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            ['key' => 'records', 'label' => 'Records'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Purchased Qty'] : null,
+            ['key' => 'purchase_total', 'label' => 'Purchase Total'],
+            $showQuantity ? ['key' => 'average_cost', 'label' => 'Avg Cost / Unit'] : null,
+            ['key' => 'latest_purchase', 'label' => 'Latest Purchase'],
+        ]));
 
         return $this->renderReport(
             'Product Purchase Report',
@@ -611,20 +519,12 @@ class ReportController extends Controller
             [
                 $this->summaryCard('Purchase Records', (string) $purchases->count(), 'Number of purchase records in the selected period.', 'primary', 'bi bi-bag-check'),
                 $this->summaryCard('Products Purchased', (string) count($rows), 'Unique products purchased in the selected period.', 'info', 'bi bi-boxes'),
-                $this->summaryCard('Purchased Units', (string) $purchases->sum('quantity'), 'Total units purchased.', 'warning', 'bi bi-box-arrow-in-down'),
                 $this->summaryCard('Total Spend', $this->money((float) $purchases->sum(fn (Purchase $purchase) => $purchase->grand_total)), 'Total purchase cost including modifying costs.', 'danger', 'bi bi-wallet2'),
             ],
             [
                 [
                     'title' => 'Purchase by Product',
-                    'columns' => [
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'records', 'label' => 'Records'],
-                        ['key' => 'quantity', 'label' => 'Purchased Qty'],
-                        ['key' => 'purchase_total', 'label' => 'Purchase Total'],
-                        ['key' => 'average_cost', 'label' => 'Avg Cost / Unit'],
-                        ['key' => 'latest_purchase', 'label' => 'Latest Purchase'],
-                    ],
+                    'columns' => $columns,
                     'rows' => $rows,
                     'empty' => 'No product purchase activity is available for the selected period.',
                 ],
@@ -644,34 +544,50 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $sells = $this->sellQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category'])
+            ->with(['vehicle.brand'])
             ->get();
 
         $rows = $sells
             ->groupBy('vehicle_id')
-            ->map(function (Collection $vehicleSells) {
+            ->map(function (Collection $vehicleSells) use ($showQuantity) {
                 /** @var \App\Models\Sell $first */
                 $first = $vehicleSells->first();
                 $totalQuantity = (int) $vehicleSells->sum('quantity');
                 $totalRevenue = (float) $vehicleSells->sum('selling_price_to_customer');
 
-                return [
+                $row = [
                     'vehicle' => $this->stackedCell(
                         $first->vehicle?->display_name ?: 'Unknown vehicle',
-                        ($first->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($first->vehicle?->category?->name ?: 'No category')
+                        $first->vehicle?->brand?->name ?: 'No brand'
                     ),
                     'records' => $vehicleSells->count(),
-                    'quantity' => $totalQuantity,
                     'sale_total' => $this->money($totalRevenue),
-                    'average_price' => $this->money($totalQuantity > 0 ? $totalRevenue / $totalQuantity : 0),
+                    'total_revenue_raw' => $totalRevenue,
                     'latest_sale' => optional($vehicleSells->sortByDesc('selling_date')->first()->selling_date)->format('d M Y') ?: 'N/A',
                 ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $totalQuantity;
+                    $row['average_price'] = $this->money($totalQuantity > 0 ? $totalRevenue / $totalQuantity : 0);
+                }
+
+                return $row;
             })
-            ->sortByDesc('quantity')
+            ->sortByDesc($showQuantity ? 'quantity' : 'total_revenue_raw')
             ->values()
             ->all();
+
+        $columns = array_values(array_filter([
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            ['key' => 'records', 'label' => 'Records'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Sold Qty'] : null,
+            ['key' => 'sale_total', 'label' => 'Sale Total'],
+            $showQuantity ? ['key' => 'average_price', 'label' => 'Avg Sale / Unit'] : null,
+            ['key' => 'latest_sale', 'label' => 'Latest Sale'],
+        ]));
 
         return $this->renderReport(
             'Product Sell Report',
@@ -680,20 +596,12 @@ class ReportController extends Controller
             [
                 $this->summaryCard('Sale Records', (string) $sells->count(), 'Number of sale records in the selected period.', 'success', 'bi bi-cash-stack'),
                 $this->summaryCard('Products Sold', (string) count($rows), 'Unique products sold in the selected period.', 'primary', 'bi bi-boxes'),
-                $this->summaryCard('Sold Units', (string) $sells->sum('quantity'), 'Total units sold.', 'warning', 'bi bi-box-arrow-up'),
                 $this->summaryCard('Total Revenue', $this->money((float) $sells->sum('selling_price_to_customer')), 'Total value sold to customers.', 'info', 'bi bi-cash-coin'),
             ],
             [
                 [
                     'title' => 'Sales by Product',
-                    'columns' => [
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'records', 'label' => 'Records'],
-                        ['key' => 'quantity', 'label' => 'Sold Qty'],
-                        ['key' => 'sale_total', 'label' => 'Sale Total'],
-                        ['key' => 'average_price', 'label' => 'Avg Sale / Unit'],
-                        ['key' => 'latest_sale', 'label' => 'Latest Sale'],
-                    ],
+                    'columns' => $columns,
                     'rows' => $rows,
                     'empty' => 'No product sale activity is available for the selected period.',
                 ],
@@ -713,9 +621,10 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $purchases = $this->purchaseQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category', 'modifyingCosts'])
+            ->with(['vehicle.brand', 'modifyingCosts'])
             ->get();
 
         $statusSummary = $this->paymentSummaryCards(
@@ -726,22 +635,40 @@ class ReportController extends Controller
         );
 
         $rows = $purchases
-            ->sortByDesc(fn (Purchase $purchase) => optional($purchase->purchasing_date)?->timestamp ?? 0)
-            ->map(fn (Purchase $purchase) => [
-                'date' => $purchase->purchasing_date?->format('d M Y') ?: 'N/A',
-                'party' => $this->stackedCell($purchase->name, $purchase->mobile_number ?: 'Mobile not added'),
-                'vehicle' => $this->stackedCell(
-                    $purchase->vehicle?->display_name ?: 'Unknown vehicle',
-                    ($purchase->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($purchase->vehicle?->category?->name ?: 'No category')
-                ),
-                'quantity' => $purchase->quantity,
-                'amount' => $this->money((float) $purchase->grand_total),
-                'status' => $this->badgeCell($purchase->payment_status_label, $purchase->payment_status_badge_class),
-                'method' => $purchase->payment_method_label,
-                'information' => $purchase->payment_information ?: 'Not provided',
-            ])
+            ->sortByDesc(fn (Purchase $purchase) => [(optional($purchase->purchasing_date)?->timestamp ?? 0), $purchase->id])
+            ->map(function (Purchase $purchase) use ($showQuantity) {
+                $row = [
+                    'date' => $purchase->purchasing_date?->format('d M Y') ?: 'N/A',
+                    'party' => $this->stackedCell($purchase->name, $purchase->mobile_number ?: 'Mobile not added'),
+                    'vehicle' => $this->stackedCell(
+                        $purchase->vehicle?->display_name ?: 'Unknown vehicle',
+                        $purchase->vehicle?->brand?->name ?: 'No brand'
+                    ),
+                    'amount' => $this->money((float) $purchase->grand_total),
+                    'status' => $this->badgeCell($purchase->payment_status_label, $purchase->payment_status_badge_class),
+                    'method' => $purchase->payment_method_label,
+                    'information' => $purchase->payment_information ?: 'Not provided',
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $purchase->quantity;
+                }
+
+                return $row;
+            })
             ->values()
             ->all();
+
+        $columns = array_values(array_filter([
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'party', 'label' => 'Supplier / Owner'],
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Amount'],
+            ['key' => 'status', 'label' => 'Status'],
+            ['key' => 'method', 'label' => 'Method'],
+            ['key' => 'information', 'label' => 'Payment Information'],
+        ]));
 
         return $this->renderReport(
             'Purchase Payment Report',
@@ -751,16 +678,7 @@ class ReportController extends Controller
             [
                 [
                     'title' => 'Purchase Payment Details',
-                    'columns' => [
-                        ['key' => 'date', 'label' => 'Date'],
-                        ['key' => 'party', 'label' => 'Supplier / Owner'],
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'quantity', 'label' => 'Qty'],
-                        ['key' => 'amount', 'label' => 'Amount'],
-                        ['key' => 'status', 'label' => 'Status'],
-                        ['key' => 'method', 'label' => 'Method'],
-                        ['key' => 'information', 'label' => 'Payment Information'],
-                    ],
+                    'columns' => $columns,
                     'rows' => $rows,
                     'empty' => 'No purchase payment records are available for the selected period.',
                 ],
@@ -780,9 +698,10 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
 
         $sells = $this->sellQuery($selectedLocationIds->all(), $filters)
-            ->with(['vehicle.brand', 'vehicle.category', 'location'])
+            ->with(['vehicle.brand', 'location'])
             ->get();
 
         $statusSummary = $this->paymentSummaryCards(
@@ -793,23 +712,42 @@ class ReportController extends Controller
         );
 
         $rows = $sells
-            ->sortByDesc(fn (Sell $sell) => optional($sell->selling_date)?->timestamp ?? 0)
-            ->map(fn (Sell $sell) => [
-                'date' => $sell->selling_date?->format('d M Y') ?: 'N/A',
-                'invoice' => $sell->invoice_number,
-                'party' => $this->stackedCell($sell->name, $sell->mobile_number ?: 'Mobile not added'),
-                'vehicle' => $this->stackedCell(
-                    $sell->vehicle?->display_name ?: 'Unknown vehicle',
-                    ($sell->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($sell->vehicle?->category?->name ?: 'No category')
-                ),
-                'quantity' => $sell->quantity,
-                'amount' => $this->money((float) $sell->selling_price_to_customer),
-                'status' => $this->badgeCell($sell->payment_status_label, $sell->payment_status_badge_class),
-                'method' => $sell->payment_method_label,
-                'information' => $sell->payment_information ?: 'Not provided',
-            ])
+            ->sortByDesc(fn (Sell $sell) => [(optional($sell->selling_date)?->timestamp ?? 0), $sell->id])
+            ->map(function (Sell $sell) use ($showQuantity) {
+                $row = [
+                    'date' => $sell->selling_date?->format('d M Y') ?: 'N/A',
+                    'invoice' => $sell->invoice_number,
+                    'party' => $this->stackedCell($sell->name, $sell->mobile_number ?: 'Mobile not added'),
+                    'vehicle' => $this->stackedCell(
+                        $sell->vehicle?->display_name ?: 'Unknown vehicle',
+                        $sell->vehicle?->brand?->name ?: 'No brand'
+                    ),
+                    'amount' => $this->money((float) $sell->selling_price_to_customer),
+                    'status' => $this->badgeCell($sell->payment_status_label, $sell->payment_status_badge_class),
+                    'method' => $sell->payment_method_label,
+                    'information' => $sell->payment_information ?: 'Not provided',
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $sell->quantity;
+                }
+
+                return $row;
+            })
             ->values()
             ->all();
+
+        $columns = array_values(array_filter([
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'invoice', 'label' => 'Invoice'],
+            ['key' => 'party', 'label' => 'Customer'],
+            ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Amount'],
+            ['key' => 'status', 'label' => 'Status'],
+            ['key' => 'method', 'label' => 'Method'],
+            ['key' => 'information', 'label' => 'Payment Information'],
+        ]));
 
         return $this->renderReport(
             'Sell Payment Report',
@@ -819,17 +757,7 @@ class ReportController extends Controller
             [
                 [
                     'title' => 'Sale Payment Details',
-                    'columns' => [
-                        ['key' => 'date', 'label' => 'Date'],
-                        ['key' => 'invoice', 'label' => 'Invoice'],
-                        ['key' => 'party', 'label' => 'Customer'],
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'quantity', 'label' => 'Qty'],
-                        ['key' => 'amount', 'label' => 'Amount'],
-                        ['key' => 'status', 'label' => 'Status'],
-                        ['key' => 'method', 'label' => 'Method'],
-                        ['key' => 'information', 'label' => 'Payment Information'],
-                    ],
+                    'columns' => $columns,
                     'rows' => $rows,
                     'empty' => 'No sale payment records are available for the selected period.',
                 ],
@@ -851,7 +779,7 @@ class ReportController extends Controller
         $filters = $this->validatedDateFilters($request);
 
         $expenses = PurchaseModifyingCost::query()
-            ->with(['purchase.vehicle.brand', 'purchase.vehicle.category'])
+            ->with(['purchase.vehicle.brand'])
             ->whereHas('purchase', function (Builder $query) use ($selectedLocationIds, $filters) {
                 $query->whereIn('location_id', $selectedLocationIds->all());
                 $this->applyDateRange($query, 'purchasing_date', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
@@ -862,23 +790,28 @@ class ReportController extends Controller
 
         $reasonSummary = $expenses
             ->groupBy(fn (PurchaseModifyingCost $expense) => $expense->reason ?: 'Unspecified')
-            ->map(fn (Collection $rows, string $reason) => [
-                'reason' => $reason,
-                'entries' => $rows->count(),
-                'amount' => $this->money((float) $rows->sum('cost')),
-            ])
-            ->sortByDesc(fn (array $row) => $this->numericValue($row['amount']))
+            ->map(function (Collection $rows, string $reason) {
+                $totalAmount = (float) $rows->sum('cost');
+
+                return [
+                    'reason' => $reason,
+                    'entries' => $rows->count(),
+                    'amount' => $this->money($totalAmount),
+                    'amount_raw' => $totalAmount,
+                ];
+            })
+            ->sortByDesc('amount_raw')
             ->values()
             ->all();
 
         $expenseDetails = $expenses
-            ->sortByDesc(fn (PurchaseModifyingCost $expense) => optional($expense->purchase?->purchasing_date)?->timestamp ?? 0)
+            ->sortByDesc(fn (PurchaseModifyingCost $expense) => [(optional($expense->purchase?->purchasing_date)?->timestamp ?? 0), $expense->id])
             ->map(fn (PurchaseModifyingCost $expense) => [
                 'date' => optional($expense->purchase?->purchasing_date)->format('d M Y') ?: 'N/A',
                 'reason' => $expense->reason ?: 'Unspecified',
                 'vehicle' => $this->stackedCell(
                     $expense->purchase?->vehicle?->display_name ?: 'Unknown vehicle',
-                    ($expense->purchase?->vehicle?->brand?->name ?: 'No brand') . ' / ' . ($expense->purchase?->vehicle?->category?->name ?: 'No category')
+                    $expense->purchase?->vehicle?->brand?->name ?: 'No brand'
                 ),
                 'supplier' => $expense->purchase?->name ?: 'Unknown supplier',
                 'amount' => $this->money((float) $expense->cost),
@@ -936,20 +869,28 @@ class ReportController extends Controller
         }
 
         $filters = $this->validatedDateFilters($request);
-        $accessibleLocations = $this->getAccessibleLocations();
+        $showQuantity = $this->showQuantityFields();
+        $selectedLocations = $this->getAccessibleLocations()
+            ->filter(fn ($location) => $selectedLocationIds->contains($location->id));
 
         $activities = collect()
             ->merge(
                 $this->purchaseQuery($selectedLocationIds->all(), $filters, 'updated_at')
                     ->with('vehicle')
                     ->get()
-                    ->map(fn (Purchase $purchase) => $this->activityRow(
-                        $purchase->updated_at,
-                        'Purchases',
-                        $this->modelAction($purchase),
-                        $purchase->vehicle?->display_name ?: 'Unknown vehicle',
-                        'Supplier/Owner: ' . $purchase->name . ' | Qty: ' . $purchase->quantity . ' | Purchase date: ' . ($purchase->purchasing_date?->format('d M Y') ?: 'N/A')
-                    ))
+                    ->map(function (Purchase $purchase) use ($showQuantity) {
+                        $details = 'Supplier/Owner: ' . $purchase->name
+                            . ($showQuantity ? ' | Qty: ' . $purchase->quantity : '')
+                            . ' | Purchase date: ' . ($purchase->purchasing_date?->format('d M Y') ?: 'N/A');
+
+                        return $this->activityRow(
+                            $purchase->updated_at,
+                            'Purchases',
+                            $this->modelAction($purchase),
+                            $purchase->vehicle?->display_name ?: 'Unknown vehicle',
+                            $details
+                        );
+                    })
             )
             ->merge(
                 $this->sellQuery($selectedLocationIds->all(), $filters, 'updated_at')
@@ -965,7 +906,7 @@ class ReportController extends Controller
             )
             ->merge(
                 Vehicle::query()
-                    ->with(['brand', 'category'])
+                    ->with(['brand'])
                     ->when(true, function (Builder $query) use ($filters) {
                         $this->applyDateRange($query, 'updated_at', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
                     })
@@ -975,7 +916,7 @@ class ReportController extends Controller
                         'Vehicles',
                         $this->modelAction($vehicle),
                         $vehicle->display_name,
-                        ($vehicle->brand?->name ?: 'No brand') . ' / ' . ($vehicle->category?->name ?: 'No category')
+                        $vehicle->brand?->name ?: 'No brand'
                     ))
             )
             ->merge(
@@ -993,22 +934,14 @@ class ReportController extends Controller
                     ))
             )
             ->merge(
-                Category::query()
-                    ->when(true, function (Builder $query) use ($filters) {
-                        $this->applyDateRange($query, 'updated_at', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
-                    })
-                    ->get()
-                    ->map(fn (Category $category) => $this->activityRow(
-                        $category->updated_at,
-                        'Categories',
-                        $this->modelAction($category),
-                        $category->name,
-                        'Category master data updated.'
-                    ))
-            )
-            ->merge(
                 User::query()
                     ->with('roles')
+                    ->where(function (Builder $query) use ($selectedLocationIds) {
+                        $query
+                            ->whereHas('locations', fn (Builder $locationQuery) => $locationQuery->whereIn('locations.id', $selectedLocationIds->all()))
+                            ->orWhereIn('default_location_id', $selectedLocationIds->all())
+                            ->orWhereHas('roles', fn (Builder $roleQuery) => $roleQuery->where('name', 'super-admin'));
+                    })
                     ->when(true, function (Builder $query) use ($filters) {
                         $this->applyDateRange($query, 'updated_at', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
                     })
@@ -1022,7 +955,7 @@ class ReportController extends Controller
                     ))
             )
             ->merge(
-                $accessibleLocations
+                $selectedLocations
                     ->filter(function ($location) use ($filters) {
                         $dateFrom = $filters['date_from'] ?? null;
                         $dateTo = $filters['date_to'] ?? null;
@@ -1035,11 +968,11 @@ class ReportController extends Controller
                             return false;
                         }
 
-                        if ($dateFrom && $location->updated_at->lt(\Illuminate\Support\Carbon::parse($dateFrom)->startOfDay())) {
+                        if ($dateFrom && $location->updated_at->lt(Carbon::parse($dateFrom)->startOfDay())) {
                             return false;
                         }
 
-                        if ($dateTo && $location->updated_at->gt(\Illuminate\Support\Carbon::parse($dateTo)->endOfDay())) {
+                        if ($dateTo && $location->updated_at->gt(Carbon::parse($dateTo)->endOfDay())) {
                             return false;
                         }
 
@@ -1065,7 +998,7 @@ class ReportController extends Controller
                 $this->summaryCard('Activity Entries', (string) $activities->count(), 'Recent activity entries currently shown.', 'primary', 'bi bi-clock-history'),
                 $this->summaryCard('Purchase Events', (string) $activities->where('module', 'Purchases')->count(), 'Purchase create/update activity.', 'info', 'bi bi-bag-check'),
                 $this->summaryCard('Sale Events', (string) $activities->where('module', 'Sales')->count(), 'Sale create/update activity.', 'success', 'bi bi-cash-stack'),
-                $this->summaryCard('Catalog & Admin Events', (string) $activities->whereNotIn('module', ['Purchases', 'Sales'])->count(), 'Vehicle, user, brand, category, and location updates.', 'warning', 'bi bi-diagram-3'),
+                $this->summaryCard('Catalog & Admin Events', (string) $activities->whereNotIn('module', ['Purchases', 'Sales'])->count(), 'Vehicle, user, brand, and location updates.', 'warning', 'bi bi-diagram-3'),
             ],
             [
                 [
@@ -1154,27 +1087,6 @@ class ReportController extends Controller
         ]);
     }
 
-    private function averageUnitCostByVehicle(int|array $locationIds, ?string $dateTo = null): Collection
-    {
-        $query = Purchase::query()
-            ->whereIn('location_id', collect($locationIds)->map(fn ($id) => (int) $id)->filter()->all())
-            ->with('modifyingCosts');
-
-        if ($dateTo) {
-            $query->whereDate('purchasing_date', '<=', $dateTo);
-        }
-
-        return $query
-            ->get()
-            ->groupBy('vehicle_id')
-            ->map(function (Collection $purchases) {
-                $quantity = max((int) $purchases->sum('quantity'), 1);
-                $cost = (float) $purchases->sum(fn (Purchase $purchase) => $purchase->grand_total);
-
-                return $cost / $quantity;
-            });
-    }
-
     private function paymentSummaryCards(Collection $records, callable $amountResolver, callable $statusResolver, string $context): array
     {
         $paidCount = $records->filter(fn ($record) => $statusResolver($record) === 'paid')->count();
@@ -1246,13 +1158,6 @@ class ReportController extends Controller
 
     private function formatDateString(string $date): string
     {
-        return \Illuminate\Support\Carbon::parse($date)->format('d M Y');
-    }
-
-    private function numericValue(string $moneyValue): float
-    {
-        return (float) preg_replace('/[^0-9.-]/', '', $moneyValue);
+        return Carbon::parse($date)->format('d M Y');
     }
 }
-
-
