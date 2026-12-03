@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Brand;
+use App\Models\Expense;
 use App\Models\Purchase;
-use App\Models\PurchaseModifyingCost;
 use App\Models\Sell;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -778,84 +778,77 @@ class ReportController extends Controller
 
         $filters = $this->validatedDateFilters($request);
 
-        $expenses = PurchaseModifyingCost::query()
-            ->with(['purchase.vehicle.brand'])
-            ->whereHas('purchase', function (Builder $query) use ($selectedLocationIds, $filters) {
-                $query->whereIn('location_id', $selectedLocationIds->all());
-                $this->applyDateRange($query, 'purchasing_date', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
-            })
-            ->get()
-            ->filter(fn (PurchaseModifyingCost $expense) => $expense->purchase !== null)
-            ->values();
+        $expensesQuery = Expense::query()
+            ->whereIn('location_id', $selectedLocationIds->all())
+            ->with(['location', 'user']);
 
-        $reasonSummary = $expenses
-            ->groupBy(fn (PurchaseModifyingCost $expense) => $expense->reason ?: 'Unspecified')
-            ->map(function (Collection $rows, string $reason) {
-                $totalAmount = (float) $rows->sum('cost');
+        $this->applyDateRange($expensesQuery, 'expense_date', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
+
+        $expenses = $expensesQuery
+            ->latest('expense_date')
+            ->latest('id')
+            ->get();
+
+        $activeDays = $expenses
+            ->map(fn (Expense $expense) => optional($expense->expense_date)->toDateString())
+            ->filter()
+            ->unique()
+            ->count();
+
+        $contributors = $expenses
+            ->pluck('user_id')
+            ->filter()
+            ->unique()
+            ->count();
+
+        $latestDate = optional($expenses->first()?->expense_date)->format('d M Y') ?: 'N/A';
+
+        $expenseRows = $expenses
+            ->map(function (Expense $expense) {
+                $preview = \Illuminate\Support\Str::limit(
+                    preg_replace('/\s+/', ' ', trim((string) $expense->content)) ?: '',
+                    140
+                );
 
                 return [
-                    'reason' => $reason,
-                    'entries' => $rows->count(),
-                    'amount' => $this->money($totalAmount),
-                    'amount_raw' => $totalAmount,
+                    'date' => $expense->expense_date?->format('d M Y') ?: 'N/A',
+                    'title' => $this->stackedCell(
+                        $expense->title,
+                        $expense->location?->display_name ?: 'Unknown branch'
+                    ),
+                    'notes' => $preview ?: 'No content',
+                    'recorded_by' => $expense->user?->name ?: 'System',
                 ];
             })
-            ->sortByDesc('amount_raw')
-            ->values()
-            ->all();
-
-        $expenseDetails = $expenses
-            ->sortByDesc(fn (PurchaseModifyingCost $expense) => [(optional($expense->purchase?->purchasing_date)?->timestamp ?? 0), $expense->id])
-            ->map(fn (PurchaseModifyingCost $expense) => [
-                'date' => optional($expense->purchase?->purchasing_date)->format('d M Y') ?: 'N/A',
-                'reason' => $expense->reason ?: 'Unspecified',
-                'vehicle' => $this->stackedCell(
-                    $expense->purchase?->vehicle?->display_name ?: 'Unknown vehicle',
-                    $expense->purchase?->vehicle?->brand?->name ?: 'No brand'
-                ),
-                'supplier' => $expense->purchase?->name ?: 'Unknown supplier',
-                'amount' => $this->money((float) $expense->cost),
-            ])
             ->values()
             ->all();
 
         return $this->renderReport(
             'Expense Report',
             'reports.expense',
-            'Expense report based on purchase modifying costs.',
+            'Notepad-style branch expense entries for the selected date range.',
             [
-                $this->summaryCard('Expense Entries', (string) $expenses->count(), 'Number of modifying cost entries in the selected period.', 'primary', 'bi bi-receipt-cutoff'),
-                $this->summaryCard('Total Expenses', $this->money((float) $expenses->sum('cost')), 'Total modifying cost amount.', 'danger', 'bi bi-cash'),
-                $this->summaryCard('Expense Reasons', (string) count($reasonSummary), 'Unique expense reasons in the selected period.', 'warning', 'bi bi-tags'),
-                $this->summaryCard('Average Entry', $this->money($expenses->count() > 0 ? (float) $expenses->avg('cost') : 0), 'Average cost per expense entry.', 'info', 'bi bi-calculator'),
+                $this->summaryCard('Expense Notes', (string) $expenses->count(), 'Total notepad expense entries in the selected period.', 'primary', 'bi bi-journal-text'),
+                $this->summaryCard('Active Days', (string) $activeDays, 'Unique dates with expense notes.', 'info', 'bi bi-calendar3'),
+                $this->summaryCard('Contributors', (string) $contributors, 'Staff members who recorded expense notes.', 'success', 'bi bi-people'),
+                $this->summaryCard('Latest Entry', $latestDate, 'Most recent expense note date.', 'warning', 'bi bi-clock-history'),
             ],
             [
                 [
-                    'title' => 'Expense by Reason',
-                    'columns' => [
-                        ['key' => 'reason', 'label' => 'Reason'],
-                        ['key' => 'entries', 'label' => 'Entries'],
-                        ['key' => 'amount', 'label' => 'Amount'],
-                    ],
-                    'rows' => $reasonSummary,
-                    'empty' => 'No expense reasons are available for the selected period.',
-                ],
-                [
-                    'title' => 'Expense Details',
+                    'title' => 'Expense Notes',
                     'columns' => [
                         ['key' => 'date', 'label' => 'Date'],
-                        ['key' => 'reason', 'label' => 'Reason'],
-                        ['key' => 'vehicle', 'label' => 'Vehicle / Product'],
-                        ['key' => 'supplier', 'label' => 'Supplier / Owner'],
-                        ['key' => 'amount', 'label' => 'Amount'],
+                        ['key' => 'title', 'label' => 'Title / Branch'],
+                        ['key' => 'notes', 'label' => 'Notepad Content'],
+                        ['key' => 'recorded_by', 'label' => 'Recorded By'],
                     ],
-                    'rows' => $expenseDetails,
-                    'empty' => 'No expense details are available for the selected period.',
+                    'rows' => $expenseRows,
+                    'empty' => 'No expense notes are available for the selected period.',
                 ],
             ],
             $filters,
             $activeLocation,
-            'This report currently uses modifying costs from purchase records as branch expenses.'
+            'This report displays notepad expense entries recorded in the Expenses module.'
         );
     }
 
@@ -902,6 +895,22 @@ class ReportController extends Controller
                         $this->modelAction($sell),
                         $sell->invoice_number,
                         'Customer: ' . $sell->name . ' | Vehicle: ' . ($sell->vehicle?->display_name ?: 'Unknown vehicle') . ' | Sale date: ' . ($sell->selling_date?->format('d M Y') ?: 'N/A')
+                    ))
+            )
+            ->merge(
+                Expense::query()
+                    ->whereIn('location_id', $selectedLocationIds->all())
+                    ->with('user')
+                    ->when(true, function (Builder $query) use ($filters) {
+                        $this->applyDateRange($query, 'updated_at', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
+                    })
+                    ->get()
+                    ->map(fn (Expense $expense) => $this->activityRow(
+                        $expense->updated_at,
+                        'Expenses',
+                        $this->modelAction($expense),
+                        $expense->title,
+                        'Date: ' . ($expense->expense_date?->format('d M Y') ?: 'N/A') . ' | By: ' . ($expense->user?->name ?: 'System')
                     ))
             )
             ->merge(

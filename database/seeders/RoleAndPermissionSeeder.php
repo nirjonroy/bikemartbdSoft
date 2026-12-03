@@ -29,6 +29,7 @@ class RoleAndPermissionSeeder extends Seeder
                 'view vehicles', 'create vehicles', 'edit vehicles', 'delete vehicles',
                 'view purchases', 'create purchases', 'edit purchases', 'delete purchases',
                 'view sales', 'create sales', 'edit sales', 'delete sales', 'print sales invoice',
+                'view expenses', 'create expenses', 'edit expenses', 'delete expenses',
                 'view business settings', 'edit business settings',
                 'view profile', 'edit profile', 'delete profile',
             ], PermissionCatalog::reportPermissionNames()),

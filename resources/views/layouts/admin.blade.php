@@ -228,6 +228,14 @@
                                     </a>
                                 </li>
                             @endcanany
+                            @canany(['view expenses', 'create expenses'])
+                                <li class="nav-item">
+                                    <a href="{{ auth()->user()->can('view expenses') ? route('expenses.index') : route('expenses.create') }}" class="nav-link {{ request()->routeIs('expenses.*') ? 'active' : '' }}">
+                                        <i class="nav-icon bi bi-journal-text"></i>
+                                        <p>Expenses</p>
+                                    </a>
+                                </li>
+                            @endcanany
                             @canany(\App\Support\PermissionCatalog::reportPermissionNames())
                                 <li class="nav-item {{ request()->routeIs('reports.*') ? 'menu-open' : '' }}">
                                     <a href="#" class="nav-link {{ request()->routeIs('reports.*') ? 'active' : '' }}">

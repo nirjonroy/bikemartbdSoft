@@ -79,6 +79,7 @@ class RoleManagementTest extends TestCase
             'Dashboard',
             'Purchases',
             'Sales',
+            'Expenses',
             'Reports',
             'Business Information',
             'Users',

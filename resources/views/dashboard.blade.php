@@ -511,6 +511,12 @@
                                 Record Sale
                             </a>
                         @endcan
+                        @can('create expenses')
+                            <a href="{{ route('expenses.create') }}" class="btn btn-outline-warning">
+                                <i class="bi bi-journal-text me-1"></i>
+                                New Expense Note
+                            </a>
+                        @endcan
                         @can('view brands')
                             <a href="{{ route('brands.index') }}" class="btn btn-outline-secondary">
                                 <i class="bi bi-bookmark-star me-1"></i>

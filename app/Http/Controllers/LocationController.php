@@ -104,7 +104,7 @@ class LocationController extends Controller
                 ->withErrors(['location' => 'At least one location must remain in the system.']);
         }
 
-        if ($location->users()->exists() || $location->purchases()->exists() || $location->sells()->exists()) {
+        if ($location->users()->exists() || $location->purchases()->exists() || $location->sells()->exists() || $location->expenses()->exists()) {
             return redirect()
                 ->route('locations.index')
                 ->withErrors(['location' => 'This location is already linked to users or transactions and cannot be deleted.']);

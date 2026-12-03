@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Brand;
+use App\Models\Expense;
 use App\Models\Location;
 use App\Models\Purchase;
 use App\Models\Sell;
@@ -156,6 +157,26 @@ class ReportTest extends TestCase
         $itemsResponse->assertOk();
         $itemsResponse->assertSee('Items Report');
         $itemsResponse->assertSee($vehicle->name);
+    }
+
+    public function test_expense_report_displays_notepad_expense_entries_for_selected_scope()
+    {
+        $user = $this->createUserWithRole('manager');
+
+        Expense::create([
+            'location_id' => $user->default_location_id,
+            'user_id' => $user->id,
+            'expense_date' => '2026-03-25',
+            'title' => 'Showroom Cleaning Note',
+            'content' => 'Paid cleaner and bought floor wash.',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('reports.expense'));
+
+        $response->assertOk();
+        $response->assertSee('Expense Report');
+        $response->assertSee('Showroom Cleaning Note');
+        $response->assertSee('Paid cleaner and bought floor wash.');
     }
 
     private function createVehicle(array $overrides = []): Vehicle

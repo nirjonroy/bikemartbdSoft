@@ -3,6 +3,7 @@
 use App\Http\Controllers\BrandController;
 use App\Http\Controllers\BusinessSettingController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\PermissionManagementController;
 use App\Http\Controllers\ProfileController;
@@ -111,6 +112,17 @@ Route::middleware('auth')->group(function () {
         Route::put('/{sell}', [SellController::class, 'update'])->middleware('permission:edit sales')->name('update');
         Route::patch('/{sell}', [SellController::class, 'update'])->middleware('permission:edit sales');
         Route::delete('/{sell}', [SellController::class, 'destroy'])->middleware('permission:delete sales')->name('destroy');
+    });
+
+    Route::prefix('expenses')->name('expenses.')->group(function () {
+        Route::get('/', [ExpenseController::class, 'index'])->middleware('permission:view expenses')->name('index');
+        Route::get('/create', [ExpenseController::class, 'create'])->middleware('permission:create expenses')->name('create');
+        Route::post('/', [ExpenseController::class, 'store'])->middleware('permission:create expenses')->name('store');
+        Route::get('/{expense}', [ExpenseController::class, 'show'])->middleware('permission:view expenses')->name('show');
+        Route::get('/{expense}/edit', [ExpenseController::class, 'edit'])->middleware('permission:edit expenses')->name('edit');
+        Route::put('/{expense}', [ExpenseController::class, 'update'])->middleware('permission:edit expenses')->name('update');
+        Route::patch('/{expense}', [ExpenseController::class, 'update'])->middleware('permission:edit expenses');
+        Route::delete('/{expense}', [ExpenseController::class, 'destroy'])->middleware('permission:delete expenses')->name('destroy');
     });
 
     Route::prefix('reports')->name('reports.')->group(function () {
