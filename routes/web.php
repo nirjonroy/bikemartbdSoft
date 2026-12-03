@@ -114,11 +114,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/purchase-sale', [ReportController::class, 'purchaseSale'])->middleware('permission:view purchase sale report')->name('purchase-sale');
         Route::get('/monthly-purchase', [ReportController::class, 'monthlyPurchase'])->middleware('permission:view monthly purchase report')->name('monthly-purchase');
         Route::get('/monthly-sell', [ReportController::class, 'monthlySell'])->middleware('permission:view monthly sell report')->name('monthly-sell');
-        Route::get('/supplier-customer', [ReportController::class, 'supplierCustomer'])->middleware('permission:view supplier customer report')->name('supplier-customer');
-        Route::get('/trending-products', [ReportController::class, 'trendingProducts'])->middleware('permission:view trending products report')->name('trending-products');
-        Route::get('/items', [ReportController::class, 'items'])->middleware('permission:view items report')->name('items');
-        Route::get('/product-purchase', [ReportController::class, 'productPurchase'])->middleware('permission:view product purchase report')->name('product-purchase');
-        Route::get('/product-sell', [ReportController::class, 'productSell'])->middleware('permission:view product sell report')->name('product-sell');
         Route::get('/purchase-payment', [ReportController::class, 'purchasePayment'])->middleware('permission:view purchase payment report')->name('purchase-payment');
         Route::get('/sell-payment', [ReportController::class, 'sellPayment'])->middleware('permission:view sell payment report')->name('sell-payment');
         Route::get('/expense', [ReportController::class, 'expense'])->middleware('permission:view expense report')->name('expense');

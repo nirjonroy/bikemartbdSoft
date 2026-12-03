@@ -428,9 +428,6 @@
                         <h3 class="card-title">Trending Items</h3>
                         <p class="chart-subtitle">Top-performing vehicles/products in the selected branch scope.</p>
                     </div>
-                    @can('view trending products report')
-                        <a href="{{ route('reports.trending-products') }}" class="btn btn-sm btn-outline-info">View Ranking</a>
-                    @endcan
                 </div>
                 <div class="card-body">
                     <div class="signal-stack">

@@ -25,11 +25,6 @@ class ReportTest extends TestCase
             'reports.purchase-sale' => 'Purchase & Sale Report',
             'reports.monthly-purchase' => 'Monthly Purchase Report',
             'reports.monthly-sell' => 'Monthly Sell Report',
-            'reports.supplier-customer' => 'Supplier & Customer Report',
-            'reports.trending-products' => 'Trending Products',
-            'reports.items' => 'Items Report',
-            'reports.product-purchase' => 'Product Purchase Report',
-            'reports.product-sell' => 'Product Sell Report',
             'reports.purchase-payment' => 'Purchase Payment Report',
             'reports.sell-payment' => 'Sell Payment Report',
             'reports.expense' => 'Expense Report',
@@ -111,7 +106,7 @@ class ReportTest extends TestCase
         $response->assertDontSee('Other Branch Customer');
     }
 
-    public function test_all_branches_mode_combines_accessible_location_report_data_including_items()
+    public function test_all_branches_mode_combines_accessible_location_report_data()
     {
         $user = $this->createUserWithRole('manager');
         $vehicle = $this->createVehicle();
@@ -155,10 +150,11 @@ class ReportTest extends TestCase
         $response->assertSee('Main Scope Owner');
         $response->assertSee('Second Scope Owner');
 
-        $itemsResponse = $this->actingAs($user)->get(route('reports.items'));
-        $itemsResponse->assertOk();
-        $itemsResponse->assertSee('Items Report');
-        $itemsResponse->assertSee($vehicle->name);
+        $monthlyPurchaseResponse = $this->actingAs($user)->get(route('reports.monthly-purchase'));
+        $monthlyPurchaseResponse->assertOk();
+        $monthlyPurchaseResponse->assertSee('Monthly Purchase Report');
+        $monthlyPurchaseResponse->assertSee('Main Scope Owner');
+        $monthlyPurchaseResponse->assertSee('Second Scope Owner');
     }
 
     public function test_expense_report_displays_notepad_expense_entries_for_selected_scope()

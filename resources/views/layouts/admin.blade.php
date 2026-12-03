@@ -262,46 +262,6 @@
                                                 </a>
                                             </li>
                                         @endcan
-                                        @can('view supplier customer report')
-                                            <li class="nav-item">
-                                                <a href="{{ route('reports.supplier-customer') }}" class="nav-link {{ request()->routeIs('reports.supplier-customer') ? 'active' : '' }}">
-                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                    <p>Supplier &amp; Customer Report</p>
-                                                </a>
-                                            </li>
-                                        @endcan
-                                        @can('view trending products report')
-                                            <li class="nav-item">
-                                                <a href="{{ route('reports.trending-products') }}" class="nav-link {{ request()->routeIs('reports.trending-products') ? 'active' : '' }}">
-                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                    <p>Trending Products</p>
-                                                </a>
-                                            </li>
-                                        @endcan
-                                        @can('view items report')
-                                            <li class="nav-item">
-                                                <a href="{{ route('reports.items') }}" class="nav-link {{ request()->routeIs('reports.items') ? 'active' : '' }}">
-                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                    <p>Items Report</p>
-                                                </a>
-                                            </li>
-                                        @endcan
-                                        @can('view product purchase report')
-                                            <li class="nav-item">
-                                                <a href="{{ route('reports.product-purchase') }}" class="nav-link {{ request()->routeIs('reports.product-purchase') ? 'active' : '' }}">
-                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                    <p>Product Purchase Report</p>
-                                                </a>
-                                            </li>
-                                        @endcan
-                                        @can('view product sell report')
-                                            <li class="nav-item">
-                                                <a href="{{ route('reports.product-sell') }}" class="nav-link {{ request()->routeIs('reports.product-sell') ? 'active' : '' }}">
-                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
-                                                    <p>Product Sell Report</p>
-                                                </a>
-                                            </li>
-                                        @endcan
                                         @can('view purchase payment report')
                                             <li class="nav-item">
                                                 <a href="{{ route('reports.purchase-payment') }}" class="nav-link {{ request()->routeIs('reports.purchase-payment') ? 'active' : '' }}">
