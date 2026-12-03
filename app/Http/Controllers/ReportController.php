@@ -56,7 +56,6 @@ class ReportController extends Controller
                     'purchase_total' => $this->money($purchaseTotal),
                     'sale_records' => $saleRows->count(),
                     'sale_total' => $this->money($saleTotal),
-                    'net_flow' => $this->money($saleTotal - $purchaseTotal),
                 ];
 
                 if ($showQuantity) {
@@ -130,7 +129,6 @@ class ReportController extends Controller
             ['key' => 'sale_records', 'label' => 'Sale Records'],
             $showQuantity ? ['key' => 'sold_units', 'label' => 'Sold Units'] : null,
             ['key' => 'sale_total', 'label' => 'Sale Total'],
-            ['key' => 'net_flow', 'label' => 'Net Flow'],
         ]));
 
         $recentPurchaseColumns = array_values(array_filter([
@@ -173,6 +171,242 @@ class ReportController extends Controller
                     'columns' => $recentSaleColumns,
                     'rows' => $recentSales,
                     'empty' => 'No sales are available for the selected period.',
+                ],
+            ],
+            $filters,
+            $activeLocation
+        );
+    }
+
+    public function monthlyPurchase(Request $request)
+    {
+        $activeLocation = $this->getActiveLocation();
+        $selectedLocationIds = $this->getSelectedLocationIds();
+
+        if ($selectedLocationIds->isEmpty()) {
+            return $this->missingLocationResponse();
+        }
+
+        $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
+
+        $purchases = $this->purchaseQuery($selectedLocationIds->all(), $filters)
+            ->with(['vehicle.brand', 'location', 'modifyingCosts'])
+            ->get()
+            ->sortByDesc(fn (Purchase $purchase) => [(optional($purchase->purchasing_date)?->timestamp ?? 0), $purchase->id])
+            ->values();
+
+        $monthlyRows = $purchases
+            ->groupBy(fn (Purchase $purchase) => optional($purchase->purchasing_date)->format('Y-m') ?: 'unknown')
+            ->sortKeysDesc()
+            ->map(function (Collection $monthPurchases, string $monthKey) use ($showQuantity) {
+                $buyingTotal = (float) $monthPurchases->sum('buying_price_from_owner');
+                $modifyingTotal = (float) $monthPurchases->sum(fn (Purchase $purchase) => $purchase->total_modifying_cost);
+                $grandTotal = (float) $monthPurchases->sum(fn (Purchase $purchase) => $purchase->grand_total);
+
+                $row = [
+                    'month' => $monthKey !== 'unknown'
+                        ? Carbon::createFromFormat('Y-m', $monthKey)->format('F Y')
+                        : 'N/A',
+                    'records' => $monthPurchases->count(),
+                    'buying_total' => $this->money($buyingTotal),
+                    'modifying_total' => $this->money($modifyingTotal),
+                    'grand_total' => $this->money($grandTotal),
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = (int) $monthPurchases->sum('quantity');
+                }
+
+                return $row;
+            })
+            ->values()
+            ->all();
+
+        $detailRows = $purchases
+            ->map(function (Purchase $purchase) use ($showQuantity) {
+                $row = [
+                    'month' => optional($purchase->purchasing_date)->format('M Y') ?: 'N/A',
+                    'date' => optional($purchase->purchasing_date)->format('d M Y') ?: 'N/A',
+                    'vehicle' => $this->stackedCell(
+                        $purchase->vehicle?->display_name ?: 'Unknown vehicle',
+                        $purchase->vehicle?->brand?->name ?: 'No brand'
+                    ),
+                    'party' => $this->stackedCell($purchase->name, $purchase->mobile_number ?: 'Mobile not added'),
+                    'buying_price' => $this->money((float) $purchase->buying_price_from_owner),
+                    'modifying_cost' => $this->money((float) $purchase->total_modifying_cost),
+                    'grand_total' => $this->money((float) $purchase->grand_total),
+                    'status' => $this->badgeCell($purchase->payment_status_label, $purchase->payment_status_badge_class),
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $purchase->quantity;
+                }
+
+                return $row;
+            })
+            ->all();
+
+        $summaryColumns = array_values(array_filter([
+            ['key' => 'month', 'label' => 'Month'],
+            ['key' => 'records', 'label' => 'Purchase Records'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Purchased Qty'] : null,
+            ['key' => 'buying_total', 'label' => 'Buying Price'],
+            ['key' => 'modifying_total', 'label' => 'Modifying Cost'],
+            ['key' => 'grand_total', 'label' => 'Grand Total'],
+        ]));
+
+        $detailColumns = array_values(array_filter([
+            ['key' => 'month', 'label' => 'Month'],
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'vehicle', 'label' => 'Vehicle / Bike'],
+            ['key' => 'party', 'label' => 'Supplier / Owner'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'buying_price', 'label' => 'Buying Price'],
+            ['key' => 'modifying_cost', 'label' => 'Modifying Cost'],
+            ['key' => 'grand_total', 'label' => 'Grand Total'],
+            ['key' => 'status', 'label' => 'Payment'],
+        ]));
+
+        return $this->renderReport(
+            'Monthly Purchase Report',
+            'reports.monthly-purchase',
+            'Month-by-month purchase totals and detailed purchase records.',
+            [
+                $this->summaryCard('Active Months', (string) count($monthlyRows), 'Months with recorded purchases.', 'primary', 'bi bi-calendar3'),
+                $this->summaryCard('Purchase Records', (string) $purchases->count(), 'Total purchases in the selected period.', 'info', 'bi bi-bag-check'),
+                $this->summaryCard('Total Buying Price', $this->money((float) $purchases->sum('buying_price_from_owner')), 'Base purchase price before modifying costs.', 'warning', 'bi bi-cash'),
+                $this->summaryCard('Grand Total Spend', $this->money((float) $purchases->sum(fn (Purchase $p) => $p->grand_total)), 'Total buying price plus modifying costs.', 'danger', 'bi bi-wallet2'),
+            ],
+            [
+                [
+                    'title' => 'Monthly Purchase Summary',
+                    'columns' => $summaryColumns,
+                    'rows' => $monthlyRows,
+                    'empty' => 'No purchases are available for the selected period.',
+                ],
+                [
+                    'title' => 'Purchase Records',
+                    'columns' => $detailColumns,
+                    'rows' => $detailRows,
+                    'empty' => 'No purchase details are available for the selected period.',
+                ],
+            ],
+            $filters,
+            $activeLocation
+        );
+    }
+
+    public function monthlySell(Request $request)
+    {
+        $activeLocation = $this->getActiveLocation();
+        $selectedLocationIds = $this->getSelectedLocationIds();
+
+        if ($selectedLocationIds->isEmpty()) {
+            return $this->missingLocationResponse();
+        }
+
+        $filters = $this->validatedDateFilters($request);
+        $showQuantity = $this->showQuantityFields();
+
+        $sells = $this->sellQuery($selectedLocationIds->all(), $filters)
+            ->with(['vehicle.brand', 'location'])
+            ->get()
+            ->sortByDesc(fn (Sell $sell) => [(optional($sell->selling_date)?->timestamp ?? 0), $sell->id])
+            ->values();
+
+        $monthlyRows = $sells
+            ->groupBy(fn (Sell $sell) => optional($sell->selling_date)->format('Y-m') ?: 'unknown')
+            ->sortKeysDesc()
+            ->map(function (Collection $monthSells, string $monthKey) use ($showQuantity) {
+                $totalSales = (float) $monthSells->sum('selling_price_to_customer');
+                $paidCount = $monthSells->where('payment_status', 'paid')->count();
+                $pendingCount = $monthSells->count() - $paidCount;
+
+                $row = [
+                    'month' => $monthKey !== 'unknown'
+                        ? Carbon::createFromFormat('Y-m', $monthKey)->format('F Y')
+                        : 'N/A',
+                    'records' => $monthSells->count(),
+                    'paid_count' => $paidCount,
+                    'pending_count' => $pendingCount,
+                    'total_sales' => $this->money($totalSales),
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = (int) $monthSells->sum('quantity');
+                }
+
+                return $row;
+            })
+            ->values()
+            ->all();
+
+        $detailRows = $sells
+            ->map(function (Sell $sell) use ($showQuantity) {
+                $row = [
+                    'month' => optional($sell->selling_date)->format('M Y') ?: 'N/A',
+                    'date' => optional($sell->selling_date)->format('d M Y') ?: 'N/A',
+                    'invoice' => $sell->invoice_number,
+                    'vehicle' => $this->stackedCell(
+                        $sell->vehicle?->display_name ?: 'Unknown vehicle',
+                        $sell->vehicle?->brand?->name ?: 'No brand'
+                    ),
+                    'party' => $this->stackedCell($sell->name, $sell->mobile_number ?: 'Mobile not added'),
+                    'amount' => $this->money((float) $sell->selling_price_to_customer),
+                    'status' => $this->badgeCell($sell->payment_status_label, $sell->payment_status_badge_class),
+                ];
+
+                if ($showQuantity) {
+                    $row['quantity'] = $sell->quantity;
+                }
+
+                return $row;
+            })
+            ->all();
+
+        $summaryColumns = array_values(array_filter([
+            ['key' => 'month', 'label' => 'Month'],
+            ['key' => 'records', 'label' => 'Sale Records'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Sold Qty'] : null,
+            ['key' => 'paid_count', 'label' => 'Paid'],
+            ['key' => 'pending_count', 'label' => 'Partial / Unpaid'],
+            ['key' => 'total_sales', 'label' => 'Total Sales'],
+        ]));
+
+        $detailColumns = array_values(array_filter([
+            ['key' => 'month', 'label' => 'Month'],
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'invoice', 'label' => 'Invoice'],
+            ['key' => 'vehicle', 'label' => 'Vehicle / Bike'],
+            ['key' => 'party', 'label' => 'Customer'],
+            $showQuantity ? ['key' => 'quantity', 'label' => 'Qty'] : null,
+            ['key' => 'amount', 'label' => 'Amount'],
+            ['key' => 'status', 'label' => 'Payment'],
+        ]));
+
+        return $this->renderReport(
+            'Monthly Sell Report',
+            'reports.monthly-sell',
+            'Month-by-month sales totals and detailed sale records.',
+            [
+                $this->summaryCard('Active Months', (string) count($monthlyRows), 'Months with recorded sales.', 'primary', 'bi bi-calendar3'),
+                $this->summaryCard('Sale Records', (string) $sells->count(), 'Total sales in the selected period.', 'success', 'bi bi-cash-stack'),
+                $this->summaryCard('Paid Sales', (string) $sells->where('payment_status', 'paid')->count(), 'Fully paid sales in the selected period.', 'info', 'bi bi-check-circle'),
+                $this->summaryCard('Total Sales Revenue', $this->money((float) $sells->sum('selling_price_to_customer')), 'Total selling value across the selected period.', 'warning', 'bi bi-cash-coin'),
+            ],
+            [
+                [
+                    'title' => 'Monthly Sell Summary',
+                    'columns' => $summaryColumns,
+                    'rows' => $monthlyRows,
+                    'empty' => 'No sales are available for the selected period.',
+                ],
+                [
+                    'title' => 'Sale Records',
+                    'columns' => $detailColumns,
+                    'rows' => $detailRows,
+                    'empty' => 'No sale details are available for the selected period.',
                 ],
             ],
             $filters,
@@ -914,21 +1148,6 @@ class ReportController extends Controller
                     ))
             )
             ->merge(
-                Vehicle::query()
-                    ->with(['brand'])
-                    ->when(true, function (Builder $query) use ($filters) {
-                        $this->applyDateRange($query, 'updated_at', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
-                    })
-                    ->get()
-                    ->map(fn (Vehicle $vehicle) => $this->activityRow(
-                        $vehicle->updated_at,
-                        'Vehicles',
-                        $this->modelAction($vehicle),
-                        $vehicle->display_name,
-                        $vehicle->brand?->name ?: 'No brand'
-                    ))
-            )
-            ->merge(
                 Brand::query()
                     ->when(true, function (Builder $query) use ($filters) {
                         $this->applyDateRange($query, 'updated_at', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
@@ -1007,7 +1226,7 @@ class ReportController extends Controller
                 $this->summaryCard('Activity Entries', (string) $activities->count(), 'Recent activity entries currently shown.', 'primary', 'bi bi-clock-history'),
                 $this->summaryCard('Purchase Events', (string) $activities->where('module', 'Purchases')->count(), 'Purchase create/update activity.', 'info', 'bi bi-bag-check'),
                 $this->summaryCard('Sale Events', (string) $activities->where('module', 'Sales')->count(), 'Sale create/update activity.', 'success', 'bi bi-cash-stack'),
-                $this->summaryCard('Catalog & Admin Events', (string) $activities->whereNotIn('module', ['Purchases', 'Sales'])->count(), 'Vehicle, user, brand, and location updates.', 'warning', 'bi bi-diagram-3'),
+                $this->summaryCard('Catalog & Admin Events', (string) $activities->whereNotIn('module', ['Purchases', 'Sales'])->count(), 'Expense, user, brand, and location updates.', 'warning', 'bi bi-diagram-3'),
             ],
             [
                 [

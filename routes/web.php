@@ -12,7 +12,6 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RoleManagementController;
 use App\Http\Controllers\SellController;
 use App\Http\Controllers\UserManagementController;
-use App\Http\Controllers\VehicleController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -77,20 +76,6 @@ Route::middleware('auth')->group(function () {
         Route::delete('/{brand}', [BrandController::class, 'destroy'])->middleware('permission:delete brands')->name('destroy');
     });
 
-    Route::post('/vehicles/quick-store', [VehicleController::class, 'quickStore'])
-        ->middleware('permission:create vehicles')
-        ->name('vehicles.quick-store');
-    Route::prefix('vehicles')->name('vehicles.')->group(function () {
-        Route::get('/', [VehicleController::class, 'index'])->middleware('permission:view vehicles')->name('index');
-        Route::get('/create', [VehicleController::class, 'create'])->middleware('permission:create vehicles')->name('create');
-        Route::post('/', [VehicleController::class, 'store'])->middleware('permission:create vehicles')->name('store');
-        Route::get('/{vehicle}', [VehicleController::class, 'show'])->middleware('permission:view vehicles')->name('show');
-        Route::get('/{vehicle}/edit', [VehicleController::class, 'edit'])->middleware('permission:edit vehicles')->name('edit');
-        Route::put('/{vehicle}', [VehicleController::class, 'update'])->middleware('permission:edit vehicles')->name('update');
-        Route::patch('/{vehicle}', [VehicleController::class, 'update'])->middleware('permission:edit vehicles');
-        Route::delete('/{vehicle}', [VehicleController::class, 'destroy'])->middleware('permission:delete vehicles')->name('destroy');
-    });
-
     Route::prefix('purchases')->name('purchases.')->group(function () {
         Route::get('/', [PurchaseController::class, 'index'])->middleware('permission:view purchases')->name('index');
         Route::get('/create', [PurchaseController::class, 'create'])->middleware('permission:create purchases')->name('create');
@@ -127,6 +112,8 @@ Route::middleware('auth')->group(function () {
 
     Route::prefix('reports')->name('reports.')->group(function () {
         Route::get('/purchase-sale', [ReportController::class, 'purchaseSale'])->middleware('permission:view purchase sale report')->name('purchase-sale');
+        Route::get('/monthly-purchase', [ReportController::class, 'monthlyPurchase'])->middleware('permission:view monthly purchase report')->name('monthly-purchase');
+        Route::get('/monthly-sell', [ReportController::class, 'monthlySell'])->middleware('permission:view monthly sell report')->name('monthly-sell');
         Route::get('/supplier-customer', [ReportController::class, 'supplierCustomer'])->middleware('permission:view supplier customer report')->name('supplier-customer');
         Route::get('/trending-products', [ReportController::class, 'trendingProducts'])->middleware('permission:view trending products report')->name('trending-products');
         Route::get('/items', [ReportController::class, 'items'])->middleware('permission:view items report')->name('items');

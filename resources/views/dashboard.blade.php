@@ -261,10 +261,10 @@
         <div class="col-lg-3 col-6">
             <div class="small-box text-bg-info">
                 <div class="inner">
-                    <h3>{{ $vehicleCount }}</h3>
-                    <p>Vehicles / Products</p>
+                    <h3>{{ $purchaseCount }}</h3>
+                    <p>Purchase Records</p>
                 </div>
-                <i class="small-box-icon bi bi-bicycle"></i>
+                <i class="small-box-icon bi bi-bag-check"></i>
             </div>
         </div>
 
@@ -493,12 +493,6 @@
                 </div>
                 <div class="card-body">
                     <div class="action-grid">
-                        @can('create vehicles')
-                            <a href="{{ route('vehicles.create') }}" class="btn btn-outline-success">
-                                <i class="bi bi-bicycle me-1"></i>
-                                Add Vehicle
-                            </a>
-                        @endcan
                         @can('create purchases')
                             <a href="{{ route('purchases.create') }}" class="btn btn-outline-primary">
                                 <i class="bi bi-bag-check me-1"></i>
@@ -527,6 +521,12 @@
                             <a href="{{ route('reports.purchase-sale') }}" class="btn btn-outline-info">
                                 <i class="bi bi-bar-chart-line me-1"></i>
                                 Purchase &amp; Sale Report
+                            </a>
+                        @endcan
+                        @can('view monthly sell report')
+                            <a href="{{ route('reports.monthly-sell') }}" class="btn btn-outline-primary">
+                                <i class="bi bi-calendar-check me-1"></i>
+                                Monthly Sell Report
                             </a>
                         @endcan
                     </div>

@@ -194,14 +194,6 @@
                                     </a>
                                 </li>
                             @endcanany
-                            @canany(['view vehicles', 'create vehicles'])
-                                <li class="nav-item">
-                                    <a href="{{ auth()->user()->can('view vehicles') ? route('vehicles.index') : route('vehicles.create') }}" class="nav-link {{ request()->routeIs('vehicles.*') ? 'active' : '' }}">
-                                        <i class="nav-icon bi bi-bicycle"></i>
-                                        <p>Vehicles</p>
-                                    </a>
-                                </li>
-                            @endcanany
 
                             <li class="nav-header">OPERATIONS</li>
                             @can('view dashboard')
@@ -251,6 +243,22 @@
                                                 <a href="{{ route('reports.purchase-sale') }}" class="nav-link {{ request()->routeIs('reports.purchase-sale') ? 'active' : '' }}">
                                                     <i class="nav-icon bi bi-arrow-right-short"></i>
                                                     <p>Purchase &amp; Sale</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view monthly purchase report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.monthly-purchase') }}" class="nav-link {{ request()->routeIs('reports.monthly-purchase') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Monthly Purchase Report</p>
+                                                </a>
+                                            </li>
+                                        @endcan
+                                        @can('view monthly sell report')
+                                            <li class="nav-item">
+                                                <a href="{{ route('reports.monthly-sell') }}" class="nav-link {{ request()->routeIs('reports.monthly-sell') ? 'active' : '' }}">
+                                                    <i class="nav-icon bi bi-arrow-right-short"></i>
+                                                    <p>Monthly Sell Report</p>
                                                 </a>
                                             </li>
                                         @endcan

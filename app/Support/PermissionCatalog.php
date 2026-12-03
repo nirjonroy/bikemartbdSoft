@@ -33,17 +33,6 @@ class PermissionCatalog
                 ],
             ],
             [
-                'key' => 'vehicles',
-                'label' => 'Vehicles',
-                'icon' => 'bi-bicycle',
-                'permissions' => [
-                    'view vehicles' => 'View Vehicles',
-                    'create vehicles' => 'Create Vehicle',
-                    'edit vehicles' => 'Edit Vehicle',
-                    'delete vehicles' => 'Delete Vehicle',
-                ],
-            ],
-            [
                 'key' => 'dashboard',
                 'label' => 'Dashboard',
                 'icon' => 'bi-speedometer2',
@@ -91,6 +80,8 @@ class PermissionCatalog
                 'icon' => 'bi-bar-chart-line',
                 'permissions' => [
                     'view purchase sale report' => 'Purchase & Sale',
+                    'view monthly purchase report' => 'Monthly Purchase Report',
+                    'view monthly sell report' => 'Monthly Sell Report',
                     'view supplier customer report' => 'Supplier & Customer Report',
                     'view trending products report' => 'Trending Products',
                     'view items report' => 'Items Report',

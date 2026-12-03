@@ -18,18 +18,18 @@ class RoleManagementTest extends TestCase
 
         $storeResponse = $this->actingAs($admin)->post(route('roles.store'), [
             'name' => 'inventory-manager',
-            'permissions' => ['view vehicles', 'create vehicles', 'view purchases', 'create purchases'],
+            'permissions' => ['view brands', 'create brands', 'view purchases', 'create purchases'],
         ]);
 
         $role = Role::where('name', 'inventory-manager')->first();
 
         $storeResponse->assertRedirect(route('roles.edit', $role));
-        $this->assertTrue($role->hasPermissionTo('view vehicles'));
+        $this->assertTrue($role->hasPermissionTo('view brands'));
         $this->assertTrue($role->hasPermissionTo('create purchases'));
 
         $updateResponse = $this->actingAs($admin)->put(route('roles.update', $role), [
             'name' => 'inventory-lead',
-            'permissions' => ['view vehicles', 'view sales', 'create sales'],
+            'permissions' => ['view brands', 'view sales', 'create sales'],
         ]);
 
         $updateResponse->assertRedirect(route('roles.edit', $role));
@@ -75,7 +75,6 @@ class RoleManagementTest extends TestCase
         foreach ([
             'Brands',
             'Locations',
-            'Vehicles',
             'Dashboard',
             'Purchases',
             'Sales',
@@ -87,6 +86,8 @@ class RoleManagementTest extends TestCase
             'Permissions',
             'Profile',
             'Purchase & Sale',
+            'Monthly Purchase Report',
+            'Monthly Sell Report',
             'Print Invoice',
         ] as $sidebarLabel) {
             $response->assertSee($sidebarLabel);

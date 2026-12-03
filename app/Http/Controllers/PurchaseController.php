@@ -53,6 +53,8 @@ class PurchaseController extends Controller
                                 ->orWhere('code', 'like', "%{$search}%")
                                 ->orWhere('model', 'like', "%{$search}%")
                                 ->orWhere('registration_number', 'like', "%{$search}%")
+                                ->orWhere('engine_number', 'like', "%{$search}%")
+                                ->orWhere('chassis_number', 'like', "%{$search}%")
                                 ->orWhereHas('brand', fn ($brandQuery) => $brandQuery->where('name', 'like', "%{$search}%"));
                         });
                 });
@@ -99,10 +101,15 @@ class PurchaseController extends Controller
             return $this->missingLocationResponse();
         }
 
-        [$purchaseData, $modifyingCosts] = $this->validatedPurchaseData($request);
+        [$purchaseData, $vehicleData, $modifyingCosts] = $this->validatedPurchaseData($request);
         $purchaseData['location_id'] = $activeLocation->id;
 
-        $purchase = DB::transaction(function () use ($request, $purchaseData, $modifyingCosts) {
+        $purchase = DB::transaction(function () use ($request, $purchaseData, $vehicleData, $modifyingCosts) {
+            if (empty($purchaseData['vehicle_id']) && ! empty($vehicleData)) {
+                $vehicle = Vehicle::create($vehicleData);
+                $purchaseData['vehicle_id'] = $vehicle->id;
+            }
+
             $purchase = Purchase::create($purchaseData);
             $this->syncDocuments($request, $purchase);
             $this->syncModifyingCosts($purchase, $modifyingCosts);
@@ -154,12 +161,22 @@ class PurchaseController extends Controller
         }
 
         $this->abortIfRecordNotInActiveLocation($purchase->location_id);
-        $purchase->load('documents');
+        $purchase->load(['documents', 'vehicle']);
 
-        [$purchaseData, $modifyingCosts] = $this->validatedPurchaseData($request);
+        [$purchaseData, $vehicleData, $modifyingCosts] = $this->validatedPurchaseData($request);
         $purchaseData['location_id'] = $activeLocation->id;
 
-        DB::transaction(function () use ($request, $purchase, $purchaseData, $modifyingCosts) {
+        DB::transaction(function () use ($request, $purchase, $purchaseData, $vehicleData, $modifyingCosts) {
+            if (empty($purchaseData['vehicle_id']) && ! empty($vehicleData)) {
+                if ($purchase->vehicle) {
+                    $purchase->vehicle->update($vehicleData);
+                    $purchaseData['vehicle_id'] = $purchase->vehicle->id;
+                } else {
+                    $vehicle = Vehicle::create($vehicleData);
+                    $purchaseData['vehicle_id'] = $vehicle->id;
+                }
+            }
+
             $purchase->update($purchaseData);
             $this->syncDocuments($request, $purchase);
             $this->syncModifyingCosts($purchase, $modifyingCosts);
@@ -174,10 +191,18 @@ class PurchaseController extends Controller
     public function destroy(Purchase $purchase)
     {
         $this->abortIfRecordNotInActiveLocation($purchase->location_id);
-        $purchase->load('documents');
+        $purchase->load(['documents', 'vehicle']);
 
-        $this->deleteDocuments($purchase->documents);
-        $purchase->delete();
+        $vehicle = $purchase->vehicle;
+
+        DB::transaction(function () use ($purchase, $vehicle) {
+            $this->deleteDocuments($purchase->documents);
+            $purchase->delete();
+
+            if ($vehicle && ! $vehicle->purchases()->exists() && ! $vehicle->sells()->exists()) {
+                $vehicle->delete();
+            }
+        });
 
         return redirect()
             ->route('purchases.index')
@@ -192,10 +217,6 @@ class PurchaseController extends Controller
             'paymentStatusOptions' => Purchase::PAYMENT_STATUSES,
             'paymentMethodOptions' => Purchase::PAYMENT_METHODS,
             'brands' => Brand::query()->orderBy('name')->get(),
-            'vehicles' => Vehicle::query()
-                ->with(['brand'])
-                ->orderBy('name')
-                ->get(),
         ], $overrides);
     }
 
@@ -213,7 +234,16 @@ class PurchaseController extends Controller
         $validator = Validator::make(
             array_merge($request->all(), ['modifying_costs' => $modifyingCosts]),
             [
-                'vehicle_id' => ['required', 'exists:vehicles,id'],
+                'vehicle_id' => ['required_without:vehicle_name', 'nullable', 'exists:vehicles,id'],
+                'brand_id' => ['required_without:vehicle_id', 'nullable', 'exists:brands,id'],
+                'vehicle_name' => ['required_without:vehicle_id', 'nullable', 'string', 'max:255'],
+                'vehicle_code' => ['nullable', 'string', 'max:100'],
+                'vehicle_model' => ['nullable', 'string', 'max:255'],
+                'vehicle_year' => ['nullable', 'integer', 'between:1900,2100'],
+                'vehicle_color' => ['nullable', 'string', 'max:100'],
+                'vehicle_registration_number' => ['nullable', 'string', 'max:255'],
+                'vehicle_engine_number' => ['nullable', 'string', 'max:255'],
+                'vehicle_chassis_number' => ['nullable', 'string', 'max:255'],
                 'name' => ['required', 'string', 'max:255'],
                 'father_name' => ['nullable', 'string', 'max:255'],
                 'address' => ['nullable', 'string', 'max:1000'],
@@ -245,16 +275,45 @@ class PurchaseController extends Controller
 
         $validated = $validator->validate();
 
+        $vehicleFields = [
+            'brand_id',
+            'vehicle_name',
+            'vehicle_code',
+            'vehicle_model',
+            'vehicle_year',
+            'vehicle_color',
+            'vehicle_registration_number',
+            'vehicle_engine_number',
+            'vehicle_chassis_number',
+        ];
+
+        $vehicleData = [];
+
+        if (filled($validated['vehicle_name'] ?? null) && filled($validated['brand_id'] ?? null)) {
+            $vehicleData = [
+                'brand_id' => (int) $validated['brand_id'],
+                'name' => $validated['vehicle_name'],
+                'code' => $validated['vehicle_code'] ?? null,
+                'model' => $validated['vehicle_model'] ?? null,
+                'year' => $validated['vehicle_year'] ?? null,
+                'color' => $validated['vehicle_color'] ?? null,
+                'registration_number' => $validated['vehicle_registration_number'] ?? null,
+                'engine_number' => $validated['vehicle_engine_number'] ?? null,
+                'chassis_number' => $validated['vehicle_chassis_number'] ?? null,
+            ];
+        }
+
         $purchaseData = collect($validated)
             ->except(array_merge(
                 ['pictures', 'remove_documents', 'remove_picture_ids', 'modifying_costs'],
+                $vehicleFields,
                 array_keys(PurchaseDocument::SINGLE_TYPES)
             ))
             ->all();
 
         $purchaseData['payment_status'] = $purchaseData['payment_status'] ?? 'unpaid';
 
-        return [$purchaseData, $modifyingCosts];
+        return [$purchaseData, $vehicleData, $modifyingCosts];
     }
 
     private function syncDocuments(Request $request, Purchase $purchase): void

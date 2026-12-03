@@ -14,11 +14,6 @@
             <div class="card card-outline card-info">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Vehicle Information</h3>
-                    @if ($sell->vehicle)
-                        @can('view vehicles')
-                            <a href="{{ route('vehicles.show', $sell->vehicle) }}" class="btn btn-sm btn-outline-primary">View Vehicle</a>
-                        @endcan
-                    @endif
                 </div>
                 <div class="card-body">
                     @if ($sell->vehicle)
@@ -29,11 +24,20 @@
                             <dt class="col-sm-5">Brand</dt>
                             <dd class="col-sm-7">{{ $sell->vehicle->brand?->name ?: 'N/A' }}</dd>
 
+                            <dt class="col-sm-5">Model / Year</dt>
+                            <dd class="col-sm-7">{{ $sell->vehicle->model ?: 'N/A' }}{{ $sell->vehicle->year ? ' (' . $sell->vehicle->year . ')' : '' }}</dd>
+
+                            <dt class="col-sm-5">Color</dt>
+                            <dd class="col-sm-7">{{ $sell->vehicle->color ?: 'N/A' }}</dd>
+
                             <dt class="col-sm-5">Registration</dt>
                             <dd class="col-sm-7">{{ $sell->vehicle->registration_number ?: 'N/A' }}</dd>
 
                             <dt class="col-sm-5">Engine</dt>
                             <dd class="col-sm-7">{{ $sell->vehicle->engine_number ?: 'N/A' }}</dd>
+
+                            <dt class="col-sm-5">Chassis</dt>
+                            <dd class="col-sm-7">{{ $sell->vehicle->chassis_number ?: 'N/A' }}</dd>
                         </dl>
                     @else
                         <div class="text-muted">No vehicle linked to this sale.</div>

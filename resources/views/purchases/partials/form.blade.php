@@ -8,124 +8,177 @@
         : [];
 
     $costRows = old('modifying_costs', $existingCosts);
-    $selectedVehicleId = $purchase->exists
-        ? old('vehicle_id', $purchase->vehicle_id)
-        : old('vehicle_id', request('vehicle_id'));
-    $selectedVehicle = $vehicles->firstWhere('id', (int) $selectedVehicleId);
+    $vehicle = $purchase->vehicle;
+    $selectedBrandId = old('brand_id', $vehicle?->brand_id);
     $selectedPaymentStatus = old('payment_status', $purchase->payment_status ?: 'unpaid');
     $selectedPaymentMethod = old('payment_method', $purchase->payment_method);
     $oldRemovePictureIds = collect(old('remove_picture_ids', []))->map(fn ($id) => (int) $id)->all();
     $oldRemoveDocuments = collect(old('remove_documents', []))->all();
-    $canQuickAddVehicle = auth()->user()?->can('create vehicles') ?? false;
-    $canCreateVehicleFromModal = $canQuickAddVehicle && $brands->isNotEmpty();
     $showQuantityFields = $businessSetting->show_quantity_fields ?? true;
     $hasPictureErrors = $errors->has('pictures') || $errors->has('pictures.*');
     $firstPictureError = $errors->first('pictures') ?: $errors->first('pictures.*');
-    $vehicleOptionsData = $vehicles
-        ->map(fn ($vehicleOption) => [
-            'id' => (int) $vehicleOption->id,
-            'label' => $vehicleOption->display_name . ' | ' . $vehicleOption->brand->name,
-            'search' => strtolower(implode(' ', array_filter([
-                $vehicleOption->name,
-                $vehicleOption->code,
-                $vehicleOption->model,
-                $vehicleOption->registration_number,
-                $vehicleOption->engine_number,
-                $vehicleOption->chassis_number,
-                $vehicleOption->color,
-                $vehicleOption->brand->name,
-            ]))),
-            'brand_name' => $vehicleOption->brand->name,
-            'registration_number' => $vehicleOption->registration_number ?: 'Not added',
-            'engine_number' => $vehicleOption->engine_number ?: 'Not added',
-        ])
-        ->values()
-        ->all();
 
     if (empty($costRows)) {
         $costRows = [['reason' => '', 'cost' => '']];
     }
 @endphp
 
+<div class="card card-outline card-info">
+    <div class="card-header">
+        <h3 class="card-title">Vehicle Information</h3>
+    </div>
+    <div class="card-body">
+        @if ($brands->isEmpty())
+            <div class="alert alert-warning">
+                Create at least one brand before recording a purchase.
+                @can('create brands')
+                    <a href="{{ route('brands.create') }}" class="alert-link">Add brand</a>
+                @endcan
+            </div>
+        @endif
+
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label for="brand_id" class="form-label">Brand</label>
+                <select id="brand_id" name="brand_id" class="form-select @error('brand_id') is-invalid @enderror" required>
+                    <option value="">Select brand</option>
+                    @foreach ($brands as $brandOption)
+                        <option value="{{ $brandOption->id }}" @selected((string) $selectedBrandId === (string) $brandOption->id)>
+                            {{ $brandOption->name }}
+                        </option>
+                    @endforeach
+                </select>
+                @error('brand_id')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-5">
+                <label for="vehicle_name" class="form-label">Vehicle / Bike Name</label>
+                <input
+                    type="text"
+                    id="vehicle_name"
+                    name="vehicle_name"
+                    class="form-control @error('vehicle_name') is-invalid @enderror"
+                    value="{{ old('vehicle_name', $vehicle?->name) }}"
+                    placeholder="e.g., Honda CB Hornet 160R"
+                    required
+                >
+                @error('vehicle_name')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-3">
+                <label for="vehicle_code" class="form-label">Vehicle Code</label>
+                <input
+                    type="text"
+                    id="vehicle_code"
+                    name="vehicle_code"
+                    class="form-control @error('vehicle_code') is-invalid @enderror"
+                    value="{{ old('vehicle_code', $vehicle?->code) }}"
+                    placeholder="Optional code"
+                >
+                @error('vehicle_code')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="vehicle_model" class="form-label">Model</label>
+                <input
+                    type="text"
+                    id="vehicle_model"
+                    name="vehicle_model"
+                    class="form-control @error('vehicle_model') is-invalid @enderror"
+                    value="{{ old('vehicle_model', $vehicle?->model) }}"
+                >
+                @error('vehicle_model')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="vehicle_year" class="form-label">Year</label>
+                <input
+                    type="number"
+                    id="vehicle_year"
+                    name="vehicle_year"
+                    min="1900"
+                    max="2100"
+                    class="form-control @error('vehicle_year') is-invalid @enderror"
+                    value="{{ old('vehicle_year', $vehicle?->year) }}"
+                >
+                @error('vehicle_year')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="vehicle_color" class="form-label">Color</label>
+                <input
+                    type="text"
+                    id="vehicle_color"
+                    name="vehicle_color"
+                    class="form-control @error('vehicle_color') is-invalid @enderror"
+                    value="{{ old('vehicle_color', $vehicle?->color) }}"
+                >
+                @error('vehicle_color')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="vehicle_registration_number" class="form-label">Registration Number</label>
+                <input
+                    type="text"
+                    id="vehicle_registration_number"
+                    name="vehicle_registration_number"
+                    class="form-control @error('vehicle_registration_number') is-invalid @enderror"
+                    value="{{ old('vehicle_registration_number', $vehicle?->registration_number) }}"
+                >
+                @error('vehicle_registration_number')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="vehicle_engine_number" class="form-label">Engine Number</label>
+                <input
+                    type="text"
+                    id="vehicle_engine_number"
+                    name="vehicle_engine_number"
+                    class="form-control @error('vehicle_engine_number') is-invalid @enderror"
+                    value="{{ old('vehicle_engine_number', $vehicle?->engine_number) }}"
+                >
+                @error('vehicle_engine_number')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="vehicle_chassis_number" class="form-label">Chassis Number</label>
+                <input
+                    type="text"
+                    id="vehicle_chassis_number"
+                    name="vehicle_chassis_number"
+                    class="form-control @error('vehicle_chassis_number') is-invalid @enderror"
+                    value="{{ old('vehicle_chassis_number', $vehicle?->chassis_number) }}"
+                >
+                @error('vehicle_chassis_number')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="card card-outline card-primary">
     <div class="card-header">
         <h3 class="card-title">Owner and Purchase Information</h3>
     </div>
     <div class="card-body">
-        @if ($vehicles->isEmpty())
-            <div class="alert alert-warning">
-                No vehicle is available for purchase yet.
-                @if ($canCreateVehicleFromModal)
-                    Use the <strong>Add Vehicle</strong> button below to create one without leaving this page.
-                @elseif ($canQuickAddVehicle)
-                    Create at least one brand first, then you can add a vehicle from this page.
-                @else
-                    Ask an administrator to create a vehicle before recording a purchase.
-                @endif
-            </div>
-        @else
-            <div class="alert alert-info">
-                {{ $showQuantityFields ? 'Enter the purchase quantity and details for the selected vehicle.' : 'Record the purchase details for the selected vehicle.' }}
-            </div>
-        @endif
-
         <div class="row g-3">
-            <div class="col-md-6">
-                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                    <label for="vehicle_id" class="form-label mb-0">Vehicle / Product</label>
-                    @if ($canQuickAddVehicle)
-                        <button
-                            type="button"
-                            class="btn btn-sm btn-outline-primary"
-                            data-bs-toggle="modal"
-                            data-bs-target="#quickVehicleModal"
-                            @disabled(! $canCreateVehicleFromModal)
-                        >
-                            <i class="bi bi-plus-circle me-1"></i>Add Vehicle
-                        </button>
-                    @endif
-                </div>
-
-                <input
-                    type="search"
-                    id="vehicle_search"
-                    class="form-control mb-2"
-                    placeholder="Search by vehicle, code, registration, engine, or brand"
-                    autocomplete="off"
-                >
-
-                <select id="vehicle_id" name="vehicle_id" class="form-select @error('vehicle_id') is-invalid @enderror" required>
-                    <option value="">Select a vehicle</option>
-                    @foreach ($vehicles as $vehicleOption)
-                        <option value="{{ $vehicleOption->id }}" @selected((string) $selectedVehicleId === (string) $vehicleOption->id)>
-                            {{ $vehicleOption->display_name }} | {{ $vehicleOption->brand->name }}
-                        </option>
-                    @endforeach
-                </select>
-                @error('vehicle_id')
-                    <div class="invalid-feedback">{{ $message }}</div>
-                @enderror
-
-                @if ($canQuickAddVehicle && ! $canCreateVehicleFromModal)
-                    <div class="form-text text-danger">Add at least one brand to use quick vehicle creation.</div>
-                @endif
-            </div>
-
-            <div class="col-md-6">
-                <label class="form-label">Selected Vehicle Details</label>
-                <div class="border rounded p-3 h-100 bg-light" id="selected-vehicle-details">
-                    @if ($selectedVehicle)
-                        <div class="fw-semibold">{{ $selectedVehicle->brand->name }}</div>
-                        <div class="small text-muted">
-                            Registration: {{ $selectedVehicle->registration_number ?: 'Not added' }} |
-                            Engine: {{ $selectedVehicle->engine_number ?: 'Not added' }}
-                        </div>
-                    @else
-                        <div class="text-muted">Select a vehicle to connect this purchase record.</div>
-                    @endif
-                </div>
-            </div>
-
             <div class="col-md-6">
                 <label for="name" class="form-label">Name</label>
                 <input type="text" id="name" name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name', $purchase->name) }}" required>
@@ -354,106 +407,12 @@
     </div>
     <div class="card-footer d-flex justify-content-end gap-2">
         <a href="{{ route('purchases.index') }}" class="btn btn-outline-secondary">Cancel</a>
-        <button type="submit" class="btn btn-primary">
+        <button type="submit" class="btn btn-primary" @disabled($brands->isEmpty())>
             <i class="bi bi-floppy me-1"></i>{{ $submitLabel }}
         </button>
     </div>
 </div>
 
-@if ($canQuickAddVehicle)
-    <div class="modal fade" id="quickVehicleModal" tabindex="-1" aria-labelledby="quickVehicleModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="quickVehicleModalLabel">Add Vehicle / Product</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div id="quick-vehicle-feedback" class="alert d-none mb-3"></div>
-
-                    @if (! $canCreateVehicleFromModal)
-                        <div class="alert alert-warning mb-0">
-                            You need at least one brand before adding a vehicle from this page.
-                        </div>
-                    @else
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_brand_id" class="form-label">Brand</label>
-                                <select id="quick_vehicle_brand_id" class="form-select">
-                                    <option value="">Select brand</option>
-                                    @foreach ($brands as $brand)
-                                        <option value="{{ $brand->id }}">{{ $brand->name }}</option>
-                                    @endforeach
-                                </select>
-                                <div class="invalid-feedback" data-error-for="brand_id"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_name" class="form-label">Vehicle / Product Name</label>
-                                <input type="text" id="quick_vehicle_name" class="form-control">
-                                <div class="invalid-feedback" data-error-for="name"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_code" class="form-label">Vehicle Code</label>
-                                <input type="text" id="quick_vehicle_code" class="form-control">
-                                <div class="invalid-feedback" data-error-for="code"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_model" class="form-label">Model</label>
-                                <input type="text" id="quick_vehicle_model" class="form-control">
-                                <div class="invalid-feedback" data-error-for="model"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_year" class="form-label">Year</label>
-                                <input type="number" id="quick_vehicle_year" class="form-control" min="1900" max="2100">
-                                <div class="invalid-feedback" data-error-for="year"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_color" class="form-label">Color</label>
-                                <input type="text" id="quick_vehicle_color" class="form-control">
-                                <div class="invalid-feedback" data-error-for="color"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_registration_number" class="form-label">Registration Number</label>
-                                <input type="text" id="quick_vehicle_registration_number" class="form-control">
-                                <div class="invalid-feedback" data-error-for="registration_number"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_engine_number" class="form-label">Engine Number</label>
-                                <input type="text" id="quick_vehicle_engine_number" class="form-control">
-                                <div class="invalid-feedback" data-error-for="engine_number"></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <label for="quick_vehicle_chassis_number" class="form-label">Chassis Number</label>
-                                <input type="text" id="quick_vehicle_chassis_number" class="form-control">
-                                <div class="invalid-feedback" data-error-for="chassis_number"></div>
-                            </div>
-
-                            <div class="col-12">
-                                <label for="quick_vehicle_notes" class="form-label">Notes</label>
-                                <textarea id="quick_vehicle_notes" class="form-control" rows="3"></textarea>
-                                <div class="invalid-feedback" data-error-for="notes"></div>
-                            </div>
-                        </div>
-                    @endif
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" id="quick-vehicle-save" @disabled(! $canCreateVehicleFromModal)>
-                        <i class="bi bi-floppy me-1"></i>Save Vehicle
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-@endif
 @push('scripts')
     <script>
         (() => {
@@ -514,239 +473,6 @@
             });
 
             bindRemoveButtons();
-        })();
-
-        (() => {
-            const vehicleSelect = document.getElementById('vehicle_id');
-            const vehicleSearch = document.getElementById('vehicle_search');
-            const vehicleDetails = document.getElementById('selected-vehicle-details');
-            const quickVehicleModalElement = document.getElementById('quickVehicleModal');
-            const quickVehicleSaveButton = document.getElementById('quick-vehicle-save');
-            const quickVehicleFeedback = document.getElementById('quick-vehicle-feedback');
-            const quickStoreUrl = @json($canQuickAddVehicle ? route('vehicles.quick-store') : null);
-            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-            const allVehicles = @json($vehicleOptionsData);
-            const vehicleMap = new Map(allVehicles.map((vehicle) => [String(vehicle.id), vehicle]));
-            const quickVehicleModal = quickVehicleModalElement && window.bootstrap
-                ? new window.bootstrap.Modal(quickVehicleModalElement)
-                : null;
-
-            if (!vehicleSelect || !vehicleSearch || !vehicleDetails) {
-                return;
-            }
-
-            const escapeHtml = (value) => {
-                const div = document.createElement('div');
-                div.textContent = value ?? '';
-                return div.innerHTML;
-            };
-
-            const currentVehicleId = () => String(vehicleSelect.value || '');
-
-            const buildSearchText = (vehicle) => [
-                vehicle.label,
-                vehicle.brand_name,
-                vehicle.registration_number !== 'Not added' ? vehicle.registration_number : '',
-                vehicle.engine_number !== 'Not added' ? vehicle.engine_number : '',
-            ].filter(Boolean).join(' ').toLowerCase();
-
-            const vehicleDetailsMarkup = (vehicle) => {
-                if (!vehicle) {
-                    return '<div class="text-muted">Select a vehicle to connect this purchase record.</div>';
-                }
-
-                return `
-                    <div class="fw-semibold">${escapeHtml(vehicle.brand_name)}</div>
-                    <div class="small text-muted">
-                        Registration: ${escapeHtml(vehicle.registration_number)} |
-                        Engine: ${escapeHtml(vehicle.engine_number)}
-                    </div>
-                `;
-            };
-
-            const renderVehicleDetails = () => {
-                vehicleDetails.innerHTML = vehicleDetailsMarkup(vehicleMap.get(currentVehicleId()) || null);
-            };
-
-            const filteredVehicles = (query) => {
-                const normalizedQuery = query.trim().toLowerCase();
-                let results = normalizedQuery === ''
-                    ? [...allVehicles]
-                    : allVehicles.filter((vehicle) => (vehicle.search || buildSearchText(vehicle)).includes(normalizedQuery));
-
-                const selectedId = currentVehicleId();
-
-                if (selectedId !== '' && !results.some((vehicle) => String(vehicle.id) === selectedId)) {
-                    const selectedVehicle = vehicleMap.get(selectedId);
-
-                    if (selectedVehicle) {
-                        results = [selectedVehicle, ...results];
-                    }
-                }
-
-                return results;
-            };
-
-            const renderVehicleOptions = (query = '') => {
-                const selectedId = currentVehicleId();
-                const results = filteredVehicles(query);
-
-                vehicleSelect.innerHTML = '';
-
-                const placeholderOption = document.createElement('option');
-                placeholderOption.value = '';
-                placeholderOption.textContent = results.length > 0 ? 'Select a vehicle' : 'No vehicles match this search';
-                vehicleSelect.appendChild(placeholderOption);
-
-                results.forEach((vehicle) => {
-                    const option = document.createElement('option');
-                    option.value = String(vehicle.id);
-                    option.textContent = vehicle.label;
-                    option.selected = selectedId !== '' && selectedId === String(vehicle.id);
-                    vehicleSelect.appendChild(option);
-                });
-
-                if (selectedId !== '' && !results.some((vehicle) => String(vehicle.id) === selectedId)) {
-                    vehicleSelect.value = '';
-                }
-            };
-
-            vehicleSearch.addEventListener('input', (event) => {
-                renderVehicleOptions(event.target.value);
-                renderVehicleDetails();
-            });
-
-            vehicleSelect.addEventListener('change', () => {
-                renderVehicleDetails();
-            });
-
-            renderVehicleOptions();
-            renderVehicleDetails();
-
-            if (!quickVehicleModalElement || !quickVehicleSaveButton || !quickStoreUrl || !csrfToken) {
-                return;
-            }
-
-            const quickVehicleFields = {
-                brand_id: document.getElementById('quick_vehicle_brand_id'),
-                name: document.getElementById('quick_vehicle_name'),
-                code: document.getElementById('quick_vehicle_code'),
-                model: document.getElementById('quick_vehicle_model'),
-                year: document.getElementById('quick_vehicle_year'),
-                color: document.getElementById('quick_vehicle_color'),
-                registration_number: document.getElementById('quick_vehicle_registration_number'),
-                engine_number: document.getElementById('quick_vehicle_engine_number'),
-                chassis_number: document.getElementById('quick_vehicle_chassis_number'),
-                notes: document.getElementById('quick_vehicle_notes'),
-            };
-
-            const fieldErrorElement = (fieldName) => quickVehicleModalElement.querySelector(`[data-error-for="${fieldName}"]`);
-
-            const resetQuickVehicleValidation = () => {
-                Object.entries(quickVehicleFields).forEach(([fieldName, element]) => {
-                    if (!element) {
-                        return;
-                    }
-
-                    element.classList.remove('is-invalid');
-                    const errorElement = fieldErrorElement(fieldName);
-
-                    if (errorElement) {
-                        errorElement.textContent = '';
-                    }
-                });
-
-                if (quickVehicleFeedback) {
-                    quickVehicleFeedback.className = 'alert d-none mb-3';
-                    quickVehicleFeedback.textContent = '';
-                }
-            };
-
-            const resetQuickVehicleForm = () => {
-                Object.values(quickVehicleFields).forEach((element) => {
-                    if (!element) {
-                        return;
-                    }
-
-                    element.value = '';
-                });
-
-                resetQuickVehicleValidation();
-            };
-
-            const setQuickVehicleError = (fieldName, message) => {
-                const element = quickVehicleFields[fieldName];
-                const errorElement = fieldErrorElement(fieldName);
-
-                if (element) {
-                    element.classList.add('is-invalid');
-                }
-
-                if (errorElement) {
-                    errorElement.textContent = message;
-                }
-            };
-
-            quickVehicleModalElement.addEventListener('hidden.bs.modal', resetQuickVehicleForm);
-
-            quickVehicleSaveButton.addEventListener('click', async () => {
-                quickVehicleSaveButton.disabled = true;
-                resetQuickVehicleValidation();
-
-                const payload = Object.fromEntries(
-                    Object.entries(quickVehicleFields).map(([fieldName, element]) => [fieldName, element?.value ?? ''])
-                );
-
-                try {
-                    const response = await fetch(quickStoreUrl, {
-                        method: 'POST',
-                        headers: {
-                            'Accept': 'application/json',
-                            'Content-Type': 'application/json',
-                            'X-CSRF-TOKEN': csrfToken,
-                            'X-Requested-With': 'XMLHttpRequest',
-                        },
-                        body: JSON.stringify(payload),
-                    });
-
-                    const data = await response.json().catch(() => ({}));
-
-                    if (!response.ok) {
-                        if (response.status === 422 && data.errors) {
-                            Object.entries(data.errors).forEach(([fieldName, messages]) => {
-                                setQuickVehicleError(fieldName, Array.isArray(messages) ? messages[0] : messages);
-                            });
-
-                            if (quickVehicleFeedback) {
-                                quickVehicleFeedback.className = 'alert alert-danger mb-3';
-                                quickVehicleFeedback.textContent = 'Please fix the highlighted vehicle fields and try again.';
-                            }
-
-                            return;
-                        }
-
-                        throw new Error(data.message || 'Unable to save the vehicle right now.');
-                    }
-
-                    const newVehicle = data.vehicle;
-                    newVehicle.search = newVehicle.search || buildSearchText(newVehicle);
-                    allVehicles.unshift(newVehicle);
-                    vehicleMap.set(String(newVehicle.id), newVehicle);
-                    vehicleSearch.value = '';
-                    renderVehicleOptions();
-                    vehicleSelect.value = String(newVehicle.id);
-                    vehicleSelect.classList.remove('is-invalid');
-                    renderVehicleDetails();
-                    quickVehicleModal?.hide();
-                } catch (error) {
-                    if (quickVehicleFeedback) {
-                        quickVehicleFeedback.className = 'alert alert-danger mb-3';
-                        quickVehicleFeedback.textContent = error.message || 'Unable to save the vehicle right now.';
-                    }
-                } finally {
-                    quickVehicleSaveButton.disabled = false;
-                }
-            });
         })();
     </script>
 @endpush

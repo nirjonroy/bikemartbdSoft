@@ -12,6 +12,17 @@
     $vehicleDetailsData = $vehicles
         ->map(fn ($vehicleOption) => [
             'id' => (int) $vehicleOption->id,
+            'label' => $vehicleOption->display_name . ' | ' . $vehicleOption->brand->name,
+            'search' => strtolower(implode(' ', array_filter([
+                $vehicleOption->name,
+                $vehicleOption->code,
+                $vehicleOption->model,
+                $vehicleOption->registration_number,
+                $vehicleOption->engine_number,
+                $vehicleOption->chassis_number,
+                $vehicleOption->color,
+                $vehicleOption->brand->name,
+            ]))),
             'brand_name' => $vehicleOption->brand->name,
             'registration_number' => $vehicleOption->registration_number ?: 'Not added',
             'engine_number' => $vehicleOption->engine_number ?: 'Not added',
@@ -27,7 +38,10 @@
     <div class="card-body">
         @if ($vehicles->isEmpty())
             <div class="alert alert-warning">
-                No vehicles are available yet. Create a vehicle first before recording a sale.
+                No purchased vehicles are available yet.
+                @can('create purchases')
+                    <a href="{{ route('purchases.create') }}" class="alert-link">Record a purchase first</a> to add a vehicle.
+                @endcan
             </div>
         @else
             <div class="alert alert-info">
@@ -38,6 +52,13 @@
         <div class="row g-3">
             <div class="col-md-6">
                 <label for="vehicle_id" class="form-label">Vehicle / Product</label>
+                <input
+                    type="search"
+                    id="vehicle_search"
+                    class="form-control mb-2"
+                    placeholder="Search by bike, brand, registration, engine, or chassis"
+                    autocomplete="off"
+                >
                 <select id="vehicle_id" name="vehicle_id" class="form-select @error('vehicle_id') is-invalid @enderror" required>
                     <option value="">Select a vehicle</option>
                     @foreach ($vehicles as $vehicleOption)
@@ -257,6 +278,7 @@
     <script>
         (() => {
             const vehicleSelect = document.getElementById('vehicle_id');
+            const vehicleSearch = document.getElementById('vehicle_search');
             const vehicleDetails = document.getElementById('selected-vehicle-details');
             const vehicles = @json($vehicleDetailsData);
             const vehicleMap = new Map(vehicles.map((vehicle) => [String(vehicle.id), vehicle]));
@@ -269,6 +291,36 @@
                 const div = document.createElement('div');
                 div.textContent = value ?? '';
                 return div.innerHTML;
+            };
+
+            const renderVehicleOptions = (query = '') => {
+                const selectedId = String(vehicleSelect.value || '');
+                const normalizedQuery = query.trim().toLowerCase();
+                let results = normalizedQuery === ''
+                    ? [...vehicles]
+                    : vehicles.filter((vehicle) => (vehicle.search || '').includes(normalizedQuery));
+
+                if (selectedId !== '' && !results.some((vehicle) => String(vehicle.id) === selectedId)) {
+                    const selectedVehicle = vehicleMap.get(selectedId);
+                    if (selectedVehicle) {
+                        results = [selectedVehicle, ...results];
+                    }
+                }
+
+                vehicleSelect.innerHTML = '';
+
+                const placeholderOption = document.createElement('option');
+                placeholderOption.value = '';
+                placeholderOption.textContent = results.length > 0 ? 'Select a vehicle' : 'No vehicles match this search';
+                vehicleSelect.appendChild(placeholderOption);
+
+                results.forEach((vehicle) => {
+                    const option = document.createElement('option');
+                    option.value = String(vehicle.id);
+                    option.textContent = vehicle.label;
+                    option.selected = selectedId !== '' && selectedId === String(vehicle.id);
+                    vehicleSelect.appendChild(option);
+                });
             };
 
             const renderVehicleDetails = () => {
@@ -288,7 +340,15 @@
                 `;
             };
 
+            if (vehicleSearch) {
+                vehicleSearch.addEventListener('input', (event) => {
+                    renderVehicleOptions(event.target.value);
+                    renderVehicleDetails();
+                });
+            }
+
             vehicleSelect.addEventListener('change', renderVehicleDetails);
+            renderVehicleOptions();
             renderVehicleDetails();
         })();
     </script>

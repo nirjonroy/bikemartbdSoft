@@ -153,47 +153,78 @@ class PurchaseTest extends TestCase
         $this->assertDatabaseMissing('purchases', ['id' => $purchase->id]);
     }
 
-    public function test_purchase_form_lists_all_vehicle_products()
+    public function test_purchase_form_shows_inline_vehicle_entry_fields()
     {
         $user = $this->createUserWithRole();
-        $firstVehicle = $this->createVehicle([
-            'name' => 'First Bike',
-            'code' => 'FIRST-01',
-        ]);
-        $secondVehicle = $this->createVehicle([
-            'name' => 'Second Bike',
-            'code' => 'SECOND-01',
-        ]);
-
-        Purchase::create([
-            'vehicle_id' => $firstVehicle->id,
-            'name' => 'Owner One',
-            'quantity' => 2,
-            'buying_price_from_owner' => '100000',
-            'purchasing_date' => '2026-03-15',
-        ]);
+        $brand = Brand::create(['name' => 'Yamaha']);
 
         $response = $this->actingAs($user)->get(route('purchases.create'));
 
         $response->assertOk();
-        $response->assertSee('Second Bike');
-        $response->assertSee('First Bike');
+        $response->assertSee('Vehicle Information');
+        $response->assertSee('Vehicle / Bike Name');
+        $response->assertSee($brand->name);
+        $response->assertDontSee('quickVehicleModal', false);
     }
 
-    public function test_purchase_form_shows_vehicle_search_and_quick_add_controls()
+    public function test_user_can_create_and_update_purchase_with_direct_vehicle_details()
     {
         $user = $this->createUserWithRole();
-        $this->createVehicle([
-            'name' => 'Searchable Bike',
-            'code' => 'SEARCH-001',
+        $brand = Brand::create(['name' => 'Suzuki']);
+
+        $response = $this->actingAs($user)->post(route('purchases.store'), [
+            'brand_id' => $brand->id,
+            'vehicle_name' => 'Suzuki Gixxer SF',
+            'vehicle_model' => 'FI ABS',
+            'vehicle_year' => 2025,
+            'vehicle_color' => 'Metallic Blue',
+            'vehicle_registration_number' => 'DHK-LA-556677',
+            'vehicle_engine_number' => 'ENG-DIRECT-001',
+            'vehicle_chassis_number' => 'CHS-DIRECT-001',
+            'name' => 'Kamal Hossain',
+            'quantity' => 1,
+            'buying_price_from_owner' => '245000',
+            'purchasing_date' => '2026-04-05',
+            'payment_status' => 'paid',
+            'paid_amount' => '245000',
         ]);
 
-        $response = $this->actingAs($user)->get(route('purchases.create'));
+        $purchase = Purchase::where('name', 'Kamal Hossain')->first();
+        $this->assertNotNull($purchase);
+        $response->assertRedirect(route('purchases.show', $purchase));
 
-        $response->assertOk();
-        $response->assertSee('Search by vehicle, code, registration, engine, or brand');
-        $response->assertSee('Add Vehicle');
-        $response->assertSee('quickVehicleModal', false);
+        $this->assertDatabaseHas('vehicles', [
+            'id' => $purchase->vehicle_id,
+            'brand_id' => $brand->id,
+            'name' => 'Suzuki Gixxer SF',
+            'model' => 'FI ABS',
+            'registration_number' => 'DHK-LA-556677',
+            'engine_number' => 'ENG-DIRECT-001',
+        ]);
+
+        $updateResponse = $this->actingAs($user)->put(route('purchases.update', $purchase), [
+            'brand_id' => $brand->id,
+            'vehicle_name' => 'Suzuki Gixxer SF 250',
+            'vehicle_model' => 'ABS',
+            'vehicle_year' => 2025,
+            'vehicle_color' => 'Black',
+            'vehicle_registration_number' => 'DHK-LA-556677',
+            'vehicle_engine_number' => 'ENG-DIRECT-001',
+            'vehicle_chassis_number' => 'CHS-DIRECT-001',
+            'name' => 'Kamal Hossain',
+            'quantity' => 1,
+            'buying_price_from_owner' => '250000',
+            'purchasing_date' => '2026-04-05',
+            'payment_status' => 'paid',
+            'paid_amount' => '250000',
+        ]);
+
+        $updateResponse->assertRedirect(route('purchases.show', $purchase));
+        $this->assertDatabaseHas('vehicles', [
+            'id' => $purchase->vehicle_id,
+            'name' => 'Suzuki Gixxer SF 250',
+            'color' => 'Black',
+        ]);
     }
 
     public function test_purchase_index_can_be_filtered()

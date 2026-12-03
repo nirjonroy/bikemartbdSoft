@@ -26,7 +26,6 @@ class RoleAndPermissionSeeder extends Seeder
                 'view dashboard',
                 'view locations', 'create locations', 'edit locations', 'delete locations',
                 'view brands', 'create brands', 'edit brands', 'delete brands',
-                'view vehicles', 'create vehicles', 'edit vehicles', 'delete vehicles',
                 'view purchases', 'create purchases', 'edit purchases', 'delete purchases',
                 'view sales', 'create sales', 'edit sales', 'delete sales', 'print sales invoice',
                 'view expenses', 'create expenses', 'edit expenses', 'delete expenses',
@@ -36,13 +35,11 @@ class RoleAndPermissionSeeder extends Seeder
             'purchase-operator' => [
                 'view dashboard',
                 'view brands', 'create brands', 'edit brands',
-                'view vehicles', 'create vehicles', 'edit vehicles',
                 'view purchases', 'create purchases', 'edit purchases',
                 'view profile', 'edit profile',
             ],
             'sales-operator' => [
                 'view dashboard',
-                'view vehicles', 'create vehicles',
                 'view sales', 'create sales', 'edit sales', 'print sales invoice',
                 'view profile', 'edit profile',
             ],
