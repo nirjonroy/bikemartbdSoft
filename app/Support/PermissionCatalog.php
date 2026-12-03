@@ -75,6 +75,17 @@ class PermissionCatalog
                 ],
             ],
             [
+                'key' => 'expenses',
+                'label' => 'Expenses',
+                'icon' => 'bi-journal-text',
+                'permissions' => [
+                    'view expenses' => 'View Expenses',
+                    'create expenses' => 'Create Expense',
+                    'edit expenses' => 'Edit Expense',
+                    'delete expenses' => 'Delete Expense',
+                ],
+            ],
+            [
                 'key' => 'reports',
                 'label' => 'Reports',
                 'icon' => 'bi-bar-chart-line',
